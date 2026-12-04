@@ -4,6 +4,7 @@
   font-display: swap;
 }
 
+/* ---------- Tokens ---------- */
 :root {
   --base: 18px;
   --bg: #f7f8fa;
@@ -79,6 +80,7 @@
   animation: none !important;
 }
 
+/* ---------- Base ---------- */
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; }
 body {
@@ -100,6 +102,7 @@ a:hover { color: var(--link-hover); }
 .positivo { color: var(--verde); }
 .negativo { color: var(--vermelho); }
 
+/* ---------- Estrutura ---------- */
 .app { display: flex; height: 100vh; overflow: hidden; }
 
 .sidebar {
@@ -149,6 +152,7 @@ h3.grupo { margin: 0 0 4px; font-size: 1em; font-weight: 600; }
 .voltar { background: none; border: 0; padding: 0; color: var(--mudo); font-size: 0.9em; align-self: flex-start; }
 .voltar:hover { color: var(--link-hover); }
 
+/* ---------- Botões ---------- */
 .btn {
   min-height: 44px; padding: 0 16px; border-radius: 10px; border: 1px solid var(--borda); background: var(--superficie);
   color: var(--texto); font-weight: 500; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
@@ -166,6 +170,7 @@ h3.grupo { margin: 0 0 4px; font-size: 1em; font-weight: 600; }
 .btn-link { background: none; border: 0; padding: 0; color: var(--mudo); font-size: 0.9em; }
 .btn-link:hover { color: var(--link-hover); }
 
+/* ---------- Campos ---------- */
 .campo { display: flex; flex-direction: column; gap: 6px; font-size: 0.9em; font-weight: 500; color: var(--texto2); }
 .entrada, .campo input, .campo select, .campo textarea, select.entrada {
   min-height: 48px; padding: 0 12px; border: 1px solid var(--borda); border-radius: 10px; background: var(--superficie);
@@ -179,6 +184,7 @@ h3.grupo { margin: 0 0 4px; font-size: 1em; font-weight: 600; }
 .grade-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
 .inteiro { grid-column: 1 / -1; }
 
+/* ---------- Superfícies ---------- */
 .resumo {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); border: 1px solid var(--borda);
   border-radius: 16px; background: var(--superficie); overflow: hidden;
@@ -217,6 +223,7 @@ h3.grupo { margin: 0 0 4px; font-size: 1em; font-weight: 600; }
 .pilula { min-height: 42px; padding: 0 16px; border-radius: 999px; border: 1px solid var(--borda); background: var(--superficie); color: var(--texto2); font-weight: 500; }
 .pilula.ativo { background: var(--primario-bg); color: var(--primario-fg); border-color: var(--primario-bg); }
 
+/* ---------- Listas ---------- */
 .tabela { border-top: 1px solid var(--borda); }
 .tabela .cab, .tabela .lin {
   display: grid; gap: 16px; align-items: center; padding: 14px 4px; border-bottom: 1px solid var(--borda);
@@ -235,6 +242,7 @@ h3.grupo { margin: 0 0 4px; font-size: 1em; font-weight: 600; }
 .linha .busca { flex: 1 1 260px; }
 .busca input { flex: 1; border: 0; background: transparent; color: var(--texto); min-height: 44px; outline: none; }
 
+/* ---------- Controles ---------- */
 .switch { width: 52px; height: 30px; padding: 3px; border: 0; border-radius: 999px; background: var(--borda-forte); display: flex; flex-shrink: 0; transition: background 0.15s; }
 .switch span { width: 24px; height: 24px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(11, 26, 46, 0.3); transition: transform 0.15s; }
 .switch[aria-checked="true"] { background: var(--primario-bg); }
@@ -243,6 +251,7 @@ h3.grupo { margin: 0 0 4px; font-size: 1em; font-weight: 600; }
 .segmentado button { min-width: 60px; min-height: 40px; padding: 0 14px; border: 0; border-radius: 7px; background: transparent; color: var(--texto2); font-weight: 500; }
 .segmentado button.ativo { background: var(--primario-bg); color: var(--primario-fg); }
 
+/* ---------- Configurações ---------- */
 .config { display: flex; flex-wrap: wrap; gap: 40px; align-items: flex-start; }
 .config-menu { flex: 0 0 210px; display: flex; flex-direction: column; gap: 2px; position: sticky; top: 24px; align-self: flex-start; }
 .config-menu button { min-height: 44px; padding: 0 14px; border: 0; border-radius: 10px; background: transparent; color: var(--texto2); text-align: left; }
@@ -257,6 +266,7 @@ h3.grupo { margin: 0 0 4px; font-size: 1em; font-weight: 600; }
   background: var(--superficie); color: var(--texto);
 }
 
+/* ---------- Modal e avisos rápidos ---------- */
 .modal-fundo { position: fixed; inset: 0; background: rgba(11, 26, 46, 0.45); display: flex; align-items: center; justify-content: center; padding: 20px; z-index: 50; }
 .modal { width: min(560px, 100%); max-height: 90vh; overflow-y: auto; background: var(--superficie); border-radius: 18px; padding: 28px; display: flex; flex-direction: column; gap: 18px; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.25); }
 .modal h2 { margin: 0; font-family: var(--serif); font-size: 1.4em; font-weight: 500; }
@@ -266,12 +276,14 @@ h3.grupo { margin: 0 0 4px; font-size: 1em; font-weight: 600; }
 .toast.erro { background: var(--vermelho); }
 @keyframes subir { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 
+/* ---------- Tela de senha ---------- */
 .bloqueio { height: 100vh; display: flex; align-items: center; justify-content: center; background: var(--bg); padding: 20px; }
 .bloqueio .caixa { width: min(400px, 100%); display: flex; flex-direction: column; gap: 18px; align-items: center; text-align: center; }
 .bloqueio .marca-icone { width: 64px; height: 64px; font-size: 36px; border-radius: 16px; }
 
 .texto-novidades { white-space: pre-wrap; font-family: var(--sans); font-size: 0.95em; line-height: 1.6; margin: 0; color: var(--texto2); }
 
+/* ---------- Impressão (PDF do contrato) ---------- */
 @media print {
   .sidebar, .nao-imprimir { display: none !important; }
   .app, .conteudo { height: auto; overflow: visible; display: block; }
@@ -281,6 +293,7 @@ h3.grupo { margin: 0 0 4px; font-size: 1em; font-weight: 600; }
   .cartao-escuro .mudo { color: #444; }
 }
 
+/* ---------- Abertura (loading) ---------- */
 .splash {
   position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; align-items: center; justify-content: center;
   gap: 18px; background: var(--bg); transition: opacity 0.25s ease;
@@ -293,6 +306,7 @@ h3.grupo { margin: 0 0 4px; font-size: 1em; font-weight: 600; }
 @keyframes correr { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
 @keyframes pulsar { 50% { transform: scale(0.94); } }
 
+/* ---------- Tela de atualização ---------- */
 .tela-cheia { position: fixed; inset: 0; z-index: 80; background: var(--bg); display: flex; align-items: center; justify-content: center; padding: 32px; overflow-y: auto; }
 .atualizacao { width: min(560px, 100%); display: flex; flex-direction: column; gap: 22px; }
 .atualizacao .topo { display: flex; align-items: center; gap: 16px; }
@@ -306,11 +320,13 @@ h3.grupo { margin: 0 0 4px; font-size: 1em; font-weight: 600; }
 .atualizacao .barra-grande.indeterminada span { width: 35%; animation: correr 1s ease-in-out infinite; }
 .atualizacao .acoes { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; }
 
+/* ---------- Assinatura (Sobre) ---------- */
 .assinatura { display: flex; flex-direction: column; align-items: flex-start; gap: 0; padding-top: 8px; }
 .assinatura .by { font-size: 0.85em; color: var(--mudo); letter-spacing: 0.08em; text-transform: uppercase; }
 .assinatura .nome-assinado { font-family: "Assinatura", cursive; font-size: 3.4em; line-height: 1; color: var(--texto); padding: 8px 18px 0 10px; margin-bottom: -10px; }
 .assinatura .linha-assinatura { width: 280px; max-width: 100%; border-top: 1.5px solid var(--texto2); }
 
+/* ---------- Escolhas em formulário ---------- */
 .escolhas { display: flex; flex-wrap: wrap; gap: 8px; }
 .escolhas button { min-height: 42px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--borda); background: var(--superficie); color: var(--texto2); font-weight: 500; }
 .escolhas button.ativo { border-color: var(--primario-bg); background: var(--primario-bg); color: var(--primario-fg); }

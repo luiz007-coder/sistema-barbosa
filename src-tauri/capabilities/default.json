@@ -1,0 +1,18 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Permissões da janela principal do Sistema Barbosa",
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    "sql:default",
+    "sql:allow-execute",
+    "store:default",
+    "process:default",
+    "dialog:default",
+    "notification:default",
+    "opener:default",
+    "updater:default",
+    "autostart:default"
+  ]
+}

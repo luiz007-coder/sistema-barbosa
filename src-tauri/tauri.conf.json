@@ -29,9 +29,9 @@
     "active": true,
     "targets": "all",
     "createUpdaterArtifacts": true,
-    "publisher": "Família Barbosa",
-    "category": "Finance",
-    "shortDescription": "Controle de vendas de imóveis na planta",
+    "publisher": "Luiz Gabriel",
+    "category": "Construtora",
+    "shortDescription": "Sistema de controle",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -50,7 +50,7 @@
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEYzRjA0MkRDOTBDQUVBRTUKUldUbDZzcVEzRUx3ODdUdlE4OVkyc1diblJSdVEyK0Z0TmlSVFVZZUpwMXh1RkVobFRCcENyVGgK",
       "endpoints": [
-        "https://github.com/SEU_USUARIO/sistema-barbosa/releases/latest/download/latest.json"
+        "https://github.com/luiz007-coder/sistema-barbosa/releases/latest/download/latest.json"
       ],
       "windows": {
         "installMode": "passive"

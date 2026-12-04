@@ -1,4 +1,7 @@
-//       npm run lancar            -> 0.1.0 vira 0.1.1
+// Lança uma versão nova: salva tudo, sobe o número da versão, cria a tag e envia pro GitHub.
+// O GitHub Actions compila o instalador e publica a release sozinho. Nada é compilado no seu PC.
+//
+// Uso:  npm run lancar            -> 0.1.0 vira 0.1.1
 //       npm run lancar minor      -> 0.1.1 vira 0.2.0
 //       npm run lancar 0.1.1      -> versão exata
 import { execSync } from "node:child_process";
@@ -30,6 +33,7 @@ if (!changelog.includes(nova)) {
   execSync(process.platform === "win32" ? "ping -n 6 127.0.0.1 >NUL" : "sleep 5");
 }
 
+// Versão em package.json, package-lock.json e Cargo.toml
 for (const arq of ["package.json", "package-lock.json"]) {
   if (!fs.existsSync(arq)) continue;
   const j = JSON.parse(fs.readFileSync(arq, "utf8"));

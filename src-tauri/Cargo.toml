@@ -1,0 +1,33 @@
+[package]
+name = "sistema-barbosa"
+version = "0.1.1"
+description = "Sistema Barbosa"
+authors = ["Luiz Gabriel"]
+edition = "2026"
+
+[lib]
+name = "sistema_barbosa_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-sql = { version = "2", features = ["sqlite"] }
+tauri-plugin-store = "2"
+tauri-plugin-process = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-notification = "2"
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-updater = "2"
+tauri-plugin-autostart = "2"
+
+[profile.release]
+opt-level = "s"
+panic = "abort"
+strip = true

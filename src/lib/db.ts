@@ -237,8 +237,9 @@ async function salvarComprador(c: DadosCliente): Promise<number | null> {
 
 // ---------- Vendas ----------
 
-export async function listarVendas(): Promise<VendaLista[]> {
+export async function listarVendas(clienteId?: number): Promise<VendaLista[]> {
   const db = await getDb();
+  const filtro = clienteId ? "WHERE v.comprador1_id = $1 OR v.comprador2_id = $1" : "";
   return db.select<VendaLista[]>(
     `SELECT v.id, v.unidade, v.valor, v.entrega,
             e.nome AS empreendimento, c1.nome AS comprador1, c2.nome AS comprador2,
@@ -250,7 +251,9 @@ export async function listarVendas(): Promise<VendaLista[]> {
        LEFT JOIN empreendimentos e ON e.id = v.empreendimento_id
        LEFT JOIN clientes c1 ON c1.id = v.comprador1_id
        LEFT JOIN clientes c2 ON c2.id = v.comprador2_id
-      ORDER BY v.criado_em DESC, v.id DESC`
+      ${filtro}
+      ORDER BY v.criado_em DESC, v.id DESC`,
+    clienteId ? [clienteId] : []
   );
 }
 

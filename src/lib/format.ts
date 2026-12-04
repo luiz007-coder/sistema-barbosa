@@ -85,3 +85,73 @@ export function bytes(n: number): string {
 export function dataHora(d: Date): string {
   return `${data(isoDe(d))}, ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
+
+// ---------- Valor por extenso (recibos) ----------
+
+const UNIDADES = ["", "um", "dois", "três", "quatro", "cinco", "seis", "sete", "oito", "nove", "dez", "onze", "doze", "treze", "quatorze", "quinze", "dezesseis", "dezessete", "dezoito", "dezenove"];
+const DEZENAS = ["", "", "vinte", "trinta", "quarenta", "cinquenta", "sessenta", "setenta", "oitenta", "noventa"];
+const CENTENAS = ["", "cento", "duzentos", "trezentos", "quatrocentos", "quinhentos", "seiscentos", "setecentos", "oitocentos", "novecentos"];
+
+function ate999(n: number): string {
+  if (n === 0) return "";
+  if (n === 100) return "cem";
+  const c = Math.floor(n / 100);
+  const r = n % 100;
+  const partes: string[] = [];
+  if (c) partes.push(CENTENAS[c]);
+  if (r) {
+    if (r < 20) partes.push(UNIDADES[r]);
+    else {
+      const d = Math.floor(r / 10);
+      const u = r % 10;
+      partes.push(u ? `${DEZENAS[d]} e ${UNIDADES[u]}` : DEZENAS[d]);
+    }
+  }
+  return partes.join(" e ");
+}
+
+function inteiroPorExtenso(n: number): string {
+  if (n === 0) return "zero";
+  const grupos: number[] = [];
+  while (n > 0) {
+    grupos.push(n % 1000);
+    n = Math.floor(n / 1000);
+  }
+  const nomes: [string, string][] = [["", ""], ["mil", "mil"], ["milhão", "milhões"], ["bilhão", "bilhões"]];
+  const partes: string[] = [];
+  for (let i = grupos.length - 1; i >= 0; i--) {
+    const g = grupos[i];
+    if (!g) continue;
+    let txt = i === 1 && g === 1 ? "mil" : ate999(g) + (i ? " " + (g === 1 ? nomes[i][0] : nomes[i][1]) : "");
+    partes.push(txt);
+  }
+  // "e" antes do último grupo quando ele é < 100 ou centena redonda (ex.: mil e cinquenta, mil e duzentos)
+  if (partes.length > 1) {
+    const ultimo = grupos[0];
+    if (ultimo && (ultimo < 100 || ultimo % 100 === 0)) {
+      const fim = partes.pop()!;
+      return partes.join(" ") + " e " + fim;
+    }
+  }
+  return partes.join(" ");
+}
+
+/** 125050 -> "mil duzentos e cinquenta reais e cinquenta centavos" */
+export function porExtenso(centavos: number): string {
+  const reais = Math.floor(Math.abs(centavos) / 100);
+  const cents = Math.abs(centavos) % 100;
+  const partes: string[] = [];
+  if (reais) {
+    const txt = inteiroPorExtenso(reais);
+    const de = /(milhão|milhões|bilhão|bilhões)$/.test(txt) ? " de" : "";
+    partes.push(`${txt}${de} ${reais === 1 ? "real" : "reais"}`);
+  }
+  if (cents) partes.push(`${inteiroPorExtenso(cents)} ${cents === 1 ? "centavo" : "centavos"}`);
+  return partes.length ? partes.join(" e ") : "zero reais";
+}
+
+/** "2026-12-04" -> "4 de dezembro de 2026" */
+export function dataPorExtenso(iso: string): string {
+  const [a, m, d] = iso.split("-").map(Number);
+  return `${d} de ${nomeMes(m - 1)} de ${a}`;
+}

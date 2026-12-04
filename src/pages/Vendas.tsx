@@ -4,6 +4,7 @@ import { listarVendas, VendaLista } from "../lib/db";
 import { brlCurto, data, mes } from "../lib/format";
 import { Icone } from "../components/ui";
 import { FalhaCarregar } from "../components/telas";
+import { useComprovante } from "../components/comprovante";
 
 type Filtro = "andamento" | "quitadas" | "todas";
 
@@ -11,6 +12,7 @@ export default function Vendas({ navegar }: { navegar: Navegar }) {
   const [vendas, setVendas] = useState<VendaLista[] | null>(null);
   const [busca, setBusca] = useState("");
   const [filtro, setFiltro] = useState<Filtro>("todas");
+  const { gerar, gerando } = useComprovante();
 
   const [erro, setErro] = useState("");
   useEffect(() => {
@@ -38,9 +40,16 @@ export default function Vendas({ navegar }: { navegar: Navegar }) {
           <h1 className="titulo">Vendas</h1>
           <p className="subtitulo">{vendas.length === 1 ? "1 venda cadastrada" : `${vendas.length} vendas cadastradas`}</p>
         </div>
-        <button className="btn btn-destaque" onClick={() => navegar({ pagina: "nova" })}>
-          <Icone nome="mais" tamanho={18} traco={2.4} /> Nova venda
-        </button>
+        <div className="linha">
+          {vendas.length > 0 && (
+            <button className="btn" disabled={gerando} onClick={() => gerar(async () => (await import("../lib/comprovantes")).relacaoVendas(lista))}>
+              {gerando ? "Gerando…" : "Relação em PDF"}
+            </button>
+          )}
+          <button className="btn btn-destaque" onClick={() => navegar({ pagina: "nova" })}>
+            <Icone nome="mais" tamanho={18} traco={2.4} /> Nova venda
+          </button>
+        </div>
       </div>
 
       <div className="linha" style={{ justifyContent: "space-between" }}>

@@ -5,6 +5,7 @@ import { buscarCEP, cpfValido, ESTADOS_CIVIS, mascaraCEP, mascaraCPF, mascaraTel
 import { brl, hojeISO, lerNumero, mes, pct } from "../lib/format";
 import { resumir, somarMeses } from "../lib/plano";
 import { CampoDinheiro, Icone, mensagemErro, Segmentado, useFeedback } from "../components/ui";
+import { useComprovante } from "../components/comprovante";
 
 const proximoMes = () => {
   const { ano, mes: m } = somarMeses(hojeISO().slice(0, 7), 1);
@@ -67,6 +68,7 @@ export default function NovaVenda({ navegar, id }: { navegar: Navegar; id?: numb
   const [erros, setErros] = useState<Record<string, string>>({});
   const [salvando, setSalvando] = useState(false);
   const [mesmoEndereco, setMesmoEndereco] = useState(true);
+  const { gerar, gerando } = useComprovante();
 
   useEffect(() => {
     listarClientes().then(setClientes);
@@ -412,6 +414,17 @@ export default function NovaVenda({ navegar, id }: { navegar: Navegar; id?: numb
 
           <button className="btn btn-destaque btn-grande" disabled={salvando} onClick={salvar}>
             {salvando ? "Salvando…" : id ? "Salvar alterações" : "Salvar venda"}
+          </button>
+          <button
+            className="btn"
+            disabled={gerando || f.valor <= 0}
+            onClick={() => {
+              const c1 = f.comprador1;
+              const ficha = mesmoEndereco && f.comprador2.nome.trim() ? { ...f, comprador2: { ...f.comprador2, cep: c1.cep, endereco: c1.endereco, bairro: c1.bairro, cidade: c1.cidade, uf: c1.uf } } : f;
+              gerar(async (em) => (await import("../lib/comprovantes")).proposta(ficha, em));
+            }}
+          >
+            {gerando ? "Gerando…" : "PDF da proposta"}
           </button>
           {!id && (
             <button className="btn" onClick={() => setF(fichaVazia())}>Limpar ficha</button>

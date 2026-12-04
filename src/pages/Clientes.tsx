@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { Cliente, clienteVazio, DadosCliente, excluirCliente, listarClientes, salvarCliente } from "../lib/db";
+import { Cliente, clienteVazio, DadosCliente, excluirCliente, listarClientes, listarVendas, salvarCliente } from "../lib/db";
+import { useComprovante } from "../components/comprovante";
 import { buscarCEP, cpfValido, ESTADOS_CIVIS, mascaraCEP, mascaraCPF, mascaraTelefone, UFS } from "../lib/documentos";
 import { useSettings } from "../lib/settings";
 import { Icone, Modal, mensagemErro, useFeedback } from "../components/ui";
@@ -11,6 +12,7 @@ export default function Clientes() {
   const { confirmar, avisar } = useFeedback();
   const [lista, setLista] = useState<Cliente[] | null>(null);
   const [busca, setBusca] = useState("");
+  const { gerar, gerando } = useComprovante();
   const [editando, setEditando] = useState<DadosCliente | null>(null);
 
   const [erro, setErro] = useState("");
@@ -169,7 +171,20 @@ export default function Clientes() {
             <label className="campo">Observações<textarea value={editando.observacoes} onChange={(e) => setEditando({ ...editando, observacoes: e.target.value })} /></label>
             <div className="acoes" style={{ justifyContent: "space-between" }}>
               {editando.id ? (
-                <button type="button" className="btn btn-perigo" onClick={() => excluir(editando as Cliente)}>Excluir</button>
+                <span className="linha">
+                  <button type="button" className="btn btn-perigo" onClick={() => excluir(editando as Cliente)}>Excluir</button>
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={gerando}
+                    onClick={() => {
+                      const c = editando as Cliente;
+                      gerar(async () => (await import("../lib/comprovantes")).fichaCliente(c, await listarVendas(c.id)));
+                    }}
+                  >
+                    {gerando ? "Gerando…" : "Ficha em PDF"}
+                  </button>
+                </span>
               ) : <span />}
               <span className="linha">
                 <button type="button" className="btn" onClick={() => setEditando(null)}>Cancelar</button>

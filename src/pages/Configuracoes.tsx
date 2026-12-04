@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { getVersion, getTauriVersion } from "@tauri-apps/api/app";
 import { open, save } from "@tauri-apps/plugin-dialog";
-import { revealItemInDir } from "@tauri-apps/plugin-opener";
+import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { disable as desligarAutostart, enable as ligarAutostart, isEnabled as autostartLigado } from "@tauri-apps/plugin-autostart";
 import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
 import { relaunch } from "@tauri-apps/plugin-process";
@@ -230,6 +230,21 @@ function Conta() {
       <Grupo titulo="Seus dados">
         <Opcao titulo="Exportar dados" desc="Planilha (CSV) ou arquivo completo (JSON)"><button className="btn" onClick={() => setExportar(true)}>Exportar</button></Opcao>
         <Opcao titulo="Importar dados" desc="Traz os dados de um arquivo completo (JSON) exportado antes"><button className="btn" onClick={importar}>Importar</button></Opcao>
+        <Opcao titulo="Comprovantes em PDF" desc="Recibos, espelhos, extratos e declarações gerados pelo app">
+          <button
+            className="btn"
+            onClick={async () => {
+              try {
+                const pasta = await invoke<string>("caminho_comprovantes");
+                await openPath(pasta);
+              } catch (e) {
+                avisar(mensagemErro(e), true);
+              }
+            }}
+          >
+            Abrir pasta
+          </button>
+        </Opcao>
         <Opcao titulo="Espaço usado" desc="Banco de dados e backups">
           <span style={{ color: "var(--texto2)", fontWeight: 500 }}>{espaco ? `${bytes(espaco.db_bytes)} + ${bytes(espaco.backups_bytes)} em backups` : "—"}</span>
         </Opcao>

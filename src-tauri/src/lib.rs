@@ -163,6 +163,44 @@ fn read_text_file(path: String) -> Result<String, String> {
     fs::read_to_string(&path).map_err(|e| e.to_string())
 }
 
+fn pasta_comprovantes(app: &AppHandle) -> Result<PathBuf, String> {
+    let docs = app.path().document_dir().map_err(|e| e.to_string())?;
+    Ok(docs.join("Sistema Barbosa").join("Comprovantes"))
+}
+
+/// Nome de arquivo seguro para o Windows (sem \\ / : * ? " < > |).
+fn nome_seguro(nome: &str) -> String {
+    let limpo: String = nome
+        .chars()
+        .map(|c| if "\\/:*?\"<>|".contains(c) || c.is_control() { '-' } else { c })
+        .collect();
+    let limpo = limpo.trim().trim_end_matches('.').to_string();
+    if limpo.is_empty() { "comprovante".into() } else { limpo }
+}
+
+/// Salva o PDF em Documentos/Sistema Barbosa/Comprovantes sem sobrescrever outro arquivo.
+#[tauri::command]
+fn salvar_pdf(app: AppHandle, nome: String, bytes: Vec<u8>) -> Result<String, String> {
+    let pasta = pasta_comprovantes(&app)?;
+    fs::create_dir_all(&pasta).map_err(|e| e.to_string())?;
+    let base = nome_seguro(&nome);
+    let mut caminho = pasta.join(format!("{base}.pdf"));
+    let mut n = 2;
+    while caminho.exists() {
+        caminho = pasta.join(format!("{base} ({n}).pdf"));
+        n += 1;
+    }
+    fs::write(&caminho, bytes).map_err(|e| e.to_string())?;
+    Ok(caminho.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+fn caminho_comprovantes(app: AppHandle) -> Result<String, String> {
+    let pasta = pasta_comprovantes(&app)?;
+    fs::create_dir_all(&pasta).map_err(|e| e.to_string())?;
+    Ok(pasta.to_string_lossy().to_string())
+}
+
 #[tauri::command]
 fn set_close_to_tray(state: State<CloseToTray>, enabled: bool) {
     state.0.store(enabled, Ordering::Relaxed);
@@ -295,6 +333,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             preparar_banco,
+            salvar_pdf,
+            caminho_comprovantes,
             default_backup_dir,
             ensure_dir,
             list_backups,

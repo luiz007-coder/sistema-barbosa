@@ -6,6 +6,8 @@ import { nomeParcela, resumir } from "../lib/plano";
 import { useSettings } from "../lib/settings";
 import { Icone, mensagemErro, useFeedback } from "../components/ui";
 import { FalhaCarregar } from "../components/telas";
+import { useComprovante } from "../components/comprovante";
+import { Modal } from "../components/ui";
 
 type Aba = "proximas" | "pagas" | "todas";
 
@@ -14,6 +16,9 @@ export default function Contrato({ navegar, id }: { navegar: Navegar; id: number
   const { confirmar, avisar } = useFeedback();
   const [v, setV] = useState<VendaCompleta | null | undefined>(undefined);
   const [aba, setAba] = useState<Aba>("proximas");
+  const [documentos, setDocumentos] = useState(false);
+  const { gerar, gerando } = useComprovante();
+  const comp = () => import("../lib/comprovantes");
 
   const [erro, setErro] = useState("");
   const carregar = useCallback(() => buscarVenda(id).then(setV).catch((e) => setErro(String(e))), [id]);
@@ -91,7 +96,7 @@ export default function Contrato({ navegar, id }: { navegar: Navegar; id: number
         </div>
         <div className="linha nao-imprimir">
           <button className="btn" onClick={() => navegar({ pagina: "nova", id: v.id })}><Icone nome="editar" tamanho={18} /> Editar ficha</button>
-          <button className="btn btn-primario" onClick={() => window.print()}>Gerar PDF</button>
+          <button className="btn btn-primario" onClick={() => setDocumentos(true)}>Comprovantes em PDF</button>
         </div>
       </div>
 
@@ -186,10 +191,14 @@ export default function Contrato({ navegar, id }: { navegar: Navegar; id: number
                   <span className="num direita" style={{ fontWeight: 500 }}>{brl(p.valor)}</span>
                   <span className={`tag ${tag.c}`}>{tag.t}</span>
                   <span className="nao-imprimir" style={{ minWidth: 150, textAlign: "right" }}>
-                    {!fin && (
-                      <button className={p.pago_em ? "btn-link" : "btn"} style={p.pago_em ? undefined : { minHeight: 38 }} onClick={() => alternarPago(p)}>
-                        {p.pago_em ? "Desfazer" : "Marcar como pago"}
-                      </button>
+                    {!fin && p.pago_em && (
+                      <span className="linha" style={{ justifyContent: "flex-end", flexWrap: "nowrap", gap: 12 }}>
+                        <button className="btn" style={{ minHeight: 38 }} disabled={gerando} onClick={() => gerar(async (em) => (await comp()).recibo(v!, p, em))}>Recibo</button>
+                        <button className="btn-link" onClick={() => alternarPago(p)}>Desfazer</button>
+                      </span>
+                    )}
+                    {!fin && !p.pago_em && (
+                      <button className="btn" style={{ minHeight: 38 }} onClick={() => alternarPago(p)}>Marcar como pago</button>
                     )}
                   </span>
                 </div>
@@ -212,6 +221,30 @@ export default function Contrato({ navegar, id }: { navegar: Navegar; id: number
           </div>
         )}
       </section>
+
+      {documentos && (
+        <Modal titulo="Comprovantes em PDF" aoFechar={() => setDocumentos(false)}>
+          <p className="mudo" style={{ margin: 0 }}>Os arquivos ficam em Documentos › Sistema Barbosa › Comprovantes e abrem sozinhos. O recibo de cada parcela paga está na lista de pagamentos.</p>
+          {[
+            { t: "Espelho da venda", d: "Ficha completa: compradores, unidade, valores, plano da entrada e cronograma, com espaço para assinaturas.", f: () => gerar(async (em) => (await comp()).espelho(v, em)) },
+            { t: "Extrato de pagamentos", d: "O que foi pago, o que está em aberto e o que está atrasado, com os totais.", f: () => gerar(async () => (await comp()).extrato(v)) },
+            {
+              t: "Declaração de quitação da entrada",
+              d: pago >= plano && plano > 0 ? "Declara que toda a entrada foi paga e informa o saldo a financiar." : "Fica disponível quando todas as parcelas da entrada estiverem pagas.",
+              f: () => gerar(async (em) => (await comp()).quitacao(v, em)),
+              off: !(pago >= plano && plano > 0),
+            },
+          ].map((doc) => (
+            <button key={doc.t} className="cartao" disabled={doc.off || gerando} style={{ textAlign: "left", cursor: doc.off ? "default" : "pointer", opacity: doc.off ? 0.55 : 1 }} onClick={doc.f}>
+              <b>{doc.t}</b>
+              <br />
+              <span className="mudo pequeno">{doc.d}</span>
+            </button>
+          ))}
+          {gerando && <p className="mudo pequeno" style={{ margin: 0 }}>Gerando o PDF…</p>}
+          <div className="acoes"><button className="btn" onClick={() => setDocumentos(false)}>Fechar</button></div>
+        </Modal>
+      )}
 
       <div className="perigo-box nao-imprimir">
         <span><b style={{ color: "var(--vermelho)" }}>Excluir venda</b><br /><span className="mudo pequeno">Apaga a ficha e todos os pagamentos.</span></span>

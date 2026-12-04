@@ -1,8 +1,8 @@
 [package]
 name = "sistema-barbosa"
 version = "0.2.0"
-description = "Sistema Barbosa - controle de vendas de imóveis na planta"
-authors = ["Família Barbosa"]
+description = "Sistema Barbosa"
+authors = ["Luiz Gabriel"]
 edition = "2021"
 
 [lib]

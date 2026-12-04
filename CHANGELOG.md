@@ -1,10 +1,8 @@
-﻿VersÃ£o 0.1.3
+﻿Versão 0.2.0
 
-â€¢ Comprovantes em PDF de tudo, com o visual do Sistema Barbosa:
-  â€“ Recibo de cada parcela paga, com o valor por extenso e espaÃ§o para assinatura
-  â€“ Espelho da venda com compradores, unidade, plano da entrada e cronograma completo
-  â€“ Proposta de compra direto da ficha, antes mesmo de salvar a venda
-  â€“ Extrato de pagamentos com o que foi pago, o que estÃ¡ em aberto e o que estÃ¡ atrasado
-  â€“ DeclaraÃ§Ã£o de quitaÃ§Ã£o da entrada
-  â€“ Ficha do cliente e relaÃ§Ã£o de todas as vendas
-â€¢ Os PDFs ficam em Documentos â€º Sistema Barbosa â€º Comprovantes e abrem sozinhos.
+- Recibo em PDF de cada parcela paga, com o valor por extenso e espaço para assinatura;
+- Espelho da venda em PDF, com compradores, unidade, plano da entrada e cronograma completo;
+- Proposta de compra em PDF direto da ficha, antes mesmo de salvar a venda;
+- Extrato de pagamentos e declaração de quitação da entrada em PDF;
+- Ficha do cliente e relação de todas as vendas em PDF;
+- Os PDFs ficam em Documentos › Sistema Barbosa › Comprovantes e abrem sozinhos.

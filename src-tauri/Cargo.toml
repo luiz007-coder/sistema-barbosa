@@ -3,7 +3,7 @@ name = "sistema-barbosa"
 version = "0.1.1"
 description = "Sistema Barbosa"
 authors = ["Luiz Gabriel"]
-edition = "2026"
+edition = "2021"
 
 [lib]
 name = "sistema_barbosa_lib"

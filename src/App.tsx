@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";
 import { hashSenha, useSettings } from "./lib/settings";
+import { getDb } from "./lib/db";
 import { avisarVencimentos, backupAutomaticoSePreciso, procurarAtualizacao } from "./lib/servicos";
 import { EstadoAtualizacao, Splash, TelaAtualizacao } from "./components/telas";
 import { Icone, Modal, mensagemErro, useFeedback } from "./components/ui";
@@ -30,6 +31,19 @@ export default function App() {
   const [atualizacao, setAtualizacao] = useState<EstadoAtualizacao | null>(null);
   const [versao, setVersao] = useState("");
   const [splash, setSplash] = useState<"visivel" | "saindo" | "fim">("visivel");
+  const [erroBanco, setErroBanco] = useState<string | null>(null);
+
+  async function abrirBanco() {
+    try {
+      await getDb();
+      setErroBanco(null);
+    } catch (e) {
+      setErroBanco(mensagemErro(e));
+    }
+  }
+  useEffect(() => {
+    abrirBanco();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const abertoEm = useRef(Date.now());
   const iniciou = useRef(false);
   const ultimaAtividade = useRef(Date.now());
@@ -130,6 +144,24 @@ export default function App() {
     );
 
   const pagina = (() => {
+    if (erroBanco && rota.pagina !== "config")
+      return (
+        <div className="pagina">
+          <h1 className="titulo">Não consegui abrir os dados</h1>
+          <div className="aviso">
+            <span style={{ flexShrink: 0 }}><Icone nome="alerta" tamanho={22} traco={2} /></span>
+            <span>
+              Seus dados não foram apagados. Tente de novo. Se continuar, restaure um backup em Configurações › Conta ou use "Reportar problema" em Configurações › Sistema.
+              <br />
+              <span className="pequeno" style={{ opacity: 0.8, wordBreak: "break-word" }}>Detalhe técnico: {erroBanco}</span>
+            </span>
+          </div>
+          <div className="linha">
+            <button className="btn btn-destaque" onClick={abrirBanco}>Tentar de novo</button>
+            <button className="btn" onClick={() => navegar({ pagina: "config", secao: "conta" })}>Ir para Configurações</button>
+          </div>
+        </div>
+      );
     switch (rota.pagina) {
       case "inicio":
         return <Inicio navegar={navegar} />;

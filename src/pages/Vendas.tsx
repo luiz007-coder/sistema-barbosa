@@ -3,6 +3,7 @@ import type { Navegar } from "../App";
 import { listarVendas, VendaLista } from "../lib/db";
 import { brlCurto, data, mes } from "../lib/format";
 import { Icone } from "../components/ui";
+import { FalhaCarregar } from "../components/telas";
 
 type Filtro = "andamento" | "quitadas" | "todas";
 
@@ -11,8 +12,9 @@ export default function Vendas({ navegar }: { navegar: Navegar }) {
   const [busca, setBusca] = useState("");
   const [filtro, setFiltro] = useState<Filtro>("todas");
 
+  const [erro, setErro] = useState("");
   useEffect(() => {
-    listarVendas().then(setVendas);
+    listarVendas().then(setVendas).catch((e) => setErro(String(e)));
   }, []);
 
   const lista = useMemo(() => {
@@ -26,6 +28,7 @@ export default function Vendas({ navegar }: { navegar: Navegar }) {
     });
   }, [vendas, busca, filtro]);
 
+  if (erro) return <FalhaCarregar erro={erro} />;
   if (!vendas) return null;
 
   return (

@@ -1,7 +1,4 @@
-Versão 0.1.1
+Versão 0.1.2
 
-• Tela de abertura rápida ao iniciar o app.
-• Menu das Configurações fixo: ele não sai do lugar ao rolar a página.
-• Nova tela de atualização dentro do app, mostrando o que muda e o andamento do download.
-• "Reportar problema" agora abre um formulário, e a mensagem chega direto pro suporte.
-• Ficha da venda completa: CPF (com conferência), RG, nascimento, estado civil, profissão, contato e endereço dos compradores, com o endereço preenchido automaticamente pelo CEP. Também entraram torre/bloco, andar, área, vagas, data da venda, banco do financiamento e corretor.
+• Corrige as telas Início, Vendas, Clientes e Empreendimentos que podiam ficar em branco ao abrir o app. Nenhum dado é perdido.
+• Se algo der errado ao carregar uma tela, o app agora mostra o que aconteceu em vez de ficar em branco.

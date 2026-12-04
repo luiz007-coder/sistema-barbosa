@@ -5,6 +5,7 @@ import { brl, brlCurto, data, hojeISO, mes, pct } from "../lib/format";
 import { nomeParcela, resumir } from "../lib/plano";
 import { useSettings } from "../lib/settings";
 import { Icone, mensagemErro, useFeedback } from "../components/ui";
+import { FalhaCarregar } from "../components/telas";
 
 type Aba = "proximas" | "pagas" | "todas";
 
@@ -14,11 +15,13 @@ export default function Contrato({ navegar, id }: { navegar: Navegar; id: number
   const [v, setV] = useState<VendaCompleta | null | undefined>(undefined);
   const [aba, setAba] = useState<Aba>("proximas");
 
-  const carregar = useCallback(() => buscarVenda(id).then(setV), [id]);
+  const [erro, setErro] = useState("");
+  const carregar = useCallback(() => buscarVenda(id).then(setV).catch((e) => setErro(String(e))), [id]);
   useEffect(() => {
     carregar();
   }, [carregar]);
 
+  if (erro) return <FalhaCarregar erro={erro} />;
   if (v === undefined) return null;
   if (v === null)
     return (

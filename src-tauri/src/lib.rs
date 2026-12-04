@@ -6,12 +6,20 @@ use std::{
 };
 
 use serde::Serialize;
+use sha2::{Digest, Sha384};
+use sqlx::{sqlite::SqliteConnectOptions, ConnectOptions, Row};
 use tauri::{
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
     AppHandle, Manager, State, WindowEvent,
 };
 use tauri_plugin_sql::{Migration, MigrationKind};
+
+/// Migrações do banco (versão, SQL). Nunca altere uma já lançada: crie a próxima.
+const MIGRACOES: &[(i64, &str, &str)] = &[
+    (1, "esquema inicial", include_str!("../migrations/001_inicial.sql")),
+    (2, "dados completos dos compradores e da unidade", include_str!("../migrations/002_dados_completos.sql")),
+];
 
 /// Nome do arquivo do banco. O plugin SQL guarda `sqlite:barbosa.db` na pasta de configuração do app.
 const DB_FILE: &str = "barbosa.db";
@@ -169,20 +177,67 @@ fn show_main(app: &AppHandle) {
 }
 
 fn migrations() -> Vec<Migration> {
-    vec![
-        Migration {
-            version: 1,
-            description: "esquema inicial",
-            sql: include_str!("../migrations/001_inicial.sql"),
+    MIGRACOES
+        .iter()
+        .map(|(version, description, sql)| Migration {
+            version: *version,
+            description,
+            sql,
             kind: MigrationKind::Up,
-        },
-        Migration {
-            version: 2,
-            description: "dados completos dos compradores e da unidade",
-            sql: include_str!("../migrations/002_dados_completos.sql"),
-            kind: MigrationKind::Up,
-        },
-    ]
+        })
+        .collect()
+}
+
+/// O banco guarda uma "impressão digital" (checksum) de cada migração já aplicada.
+/// O Git no Windows troca as quebras de linha dos .sql (LF/CRLF) conforme onde o app foi
+/// compilado, e a impressão digital muda sem o conteúdo mudar. Isso impedia o banco de abrir.
+/// Aqui a impressão digital é atualizada quando a única diferença é a quebra de linha.
+#[tauri::command]
+async fn preparar_banco(app: AppHandle) -> Result<u32, String> {
+    let caminho = db_path(&app)?;
+    if !caminho.exists() {
+        return Ok(0);
+    }
+    let mut conn = SqliteConnectOptions::new()
+        .filename(&caminho)
+        .connect()
+        .await
+        .map_err(|e| e.to_string())?;
+    let linhas = match sqlx::query("SELECT version, checksum FROM _sqlx_migrations")
+        .fetch_all(&mut conn)
+        .await
+    {
+        Ok(l) => l,
+        Err(_) => return Ok(0), // banco novo, sem migrações ainda
+    };
+    let mut corrigidas = 0;
+    for linha in linhas {
+        let versao: i64 = linha.get(0);
+        let atual: Vec<u8> = linha.get(1);
+        let Some((_, _, sql)) = MIGRACOES.iter().find(|(v, _, _)| *v == versao) else {
+            continue;
+        };
+        let certo = Sha384::digest(sql.as_bytes()).to_vec();
+        if atual == certo {
+            continue;
+        }
+        let lf = sql.replace("\r\n", "\n");
+        let crlf = lf.replace('\n', "\r\n");
+        let mesma_migracao = [lf, crlf]
+            .iter()
+            .any(|v| Sha384::digest(v.as_bytes()).to_vec() == atual);
+        if mesma_migracao {
+            sqlx::query("UPDATE _sqlx_migrations SET checksum = ? WHERE version = ?")
+                .bind(certo)
+                .bind(versao)
+                .execute(&mut conn)
+                .await
+                .map_err(|e| e.to_string())?;
+            corrigidas += 1;
+        }
+    }
+    drop(conn);
+    Ok(corrigidas)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -239,6 +294,7 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            preparar_banco,
             default_backup_dir,
             ensure_dir,
             list_backups,

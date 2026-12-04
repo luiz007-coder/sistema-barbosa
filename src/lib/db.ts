@@ -1,11 +1,22 @@
 import Database from "@tauri-apps/plugin-sql";
+import { invoke } from "@tauri-apps/api/core";
 import { gerarParcelas, PlanoVenda, TipoParcela } from "./plano";
 import { hojeISO } from "./format";
 
 let dbPromise: Promise<Database> | null = null;
 
 export function getDb(): Promise<Database> {
-  if (!dbPromise) dbPromise = Database.load("sqlite:barbosa.db");
+  if (!dbPromise) {
+    dbPromise = (async () => {
+      // Corrige a "impressão digital" das migrações antes de abrir (ver preparar_banco no lib.rs).
+      await invoke("preparar_banco").catch(() => 0);
+      return Database.load("sqlite:barbosa.db");
+    })();
+    // Se falhar, permite tentar de novo depois.
+    dbPromise.catch(() => {
+      dbPromise = null;
+    });
+  }
   return dbPromise;
 }
 

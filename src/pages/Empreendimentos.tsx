@@ -3,6 +3,7 @@ import { Empreendimento, excluirEmpreendimento, listarEmpreendimentos, salvarEmp
 import { mes } from "../lib/format";
 import { useSettings } from "../lib/settings";
 import { Icone, Modal, mensagemErro, useFeedback } from "../components/ui";
+import { FalhaCarregar } from "../components/telas";
 
 const vazio = { nome: "", construtora: "", endereco: "", entrega: "" };
 
@@ -12,7 +13,8 @@ export default function Empreendimentos() {
   const [lista, setLista] = useState<Empreendimento[] | null>(null);
   const [editando, setEditando] = useState<(typeof vazio & { id?: number }) | null>(null);
 
-  const carregar = () => listarEmpreendimentos().then(setLista);
+  const [erro, setErro] = useState("");
+  const carregar = () => listarEmpreendimentos().then(setLista).catch((e) => setErro(String(e)));
   useEffect(() => {
     carregar();
   }, []);
@@ -49,6 +51,7 @@ export default function Empreendimentos() {
     carregar();
   }
 
+  if (erro) return <FalhaCarregar erro={erro} />;
   if (!lista) return null;
 
   return (

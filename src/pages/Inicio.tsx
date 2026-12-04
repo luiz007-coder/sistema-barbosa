@@ -5,6 +5,7 @@ import { brl, brlCurto, data, hojeISO, isoDe, mes, mesAtualISO, nomeMes, saudaca
 import { nomeParcela } from "../lib/plano";
 import { useSettings } from "../lib/settings";
 import { Icone } from "../components/ui";
+import { FalhaCarregar } from "../components/telas";
 import { TabelaVendas } from "./Vendas";
 
 export default function Inicio({ navegar }: { navegar: Navegar }) {
@@ -12,6 +13,7 @@ export default function Inicio({ navegar }: { navegar: Navegar }) {
   const [vendas, setVendas] = useState<VendaLista[] | null>(null);
   const [abertas, setAbertas] = useState<ParcelaComVenda[]>([]);
 
+  const [erro, setErro] = useState("");
   useEffect(() => {
     (async () => {
       setVendas(await listarVendas());
@@ -21,9 +23,10 @@ export default function Inicio({ navegar }: { navegar: Navegar }) {
       seteDias.setDate(seteDias.getDate() + 7);
       const limite = fimDoMes > seteDias ? fimDoMes : seteDias;
       setAbertas(await parcelasEmAberto(isoDe(limite)));
-    })();
+    })().catch((e) => setErro(String(e)));
   }, []);
 
+  if (erro) return <FalhaCarregar erro={erro} />;
   if (!vendas) return null;
   const hoje = hojeISO();
   const mesAtual = mesAtualISO();

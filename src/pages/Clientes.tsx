@@ -3,6 +3,7 @@ import { Cliente, clienteVazio, DadosCliente, excluirCliente, listarClientes, sa
 import { buscarCEP, cpfValido, ESTADOS_CIVIS, mascaraCEP, mascaraCPF, mascaraTelefone, UFS } from "../lib/documentos";
 import { useSettings } from "../lib/settings";
 import { Icone, Modal, mensagemErro, useFeedback } from "../components/ui";
+import { FalhaCarregar } from "../components/telas";
 
 
 export default function Clientes() {
@@ -12,7 +13,8 @@ export default function Clientes() {
   const [busca, setBusca] = useState("");
   const [editando, setEditando] = useState<DadosCliente | null>(null);
 
-  const carregar = () => listarClientes().then(setLista);
+  const [erro, setErro] = useState("");
+  const carregar = () => listarClientes().then(setLista).catch((e) => setErro(String(e)));
   useEffect(() => {
     carregar();
   }, []);
@@ -57,6 +59,7 @@ export default function Clientes() {
     carregar();
   }
 
+  if (erro) return <FalhaCarregar erro={erro} />;
   if (!lista) return null;
 
   return (

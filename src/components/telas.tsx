@@ -135,3 +135,22 @@ export function TelaAtualizacao({ info, versaoAtual, aoFechar, aoTentarDeNovo }:
     </div>
   );
 }
+
+// ---------- Erro ao carregar uma tela (em vez de ficar em branco) ----------
+
+export function FalhaCarregar({ erro }: { erro: string }) {
+  return (
+    <div className="pagina">
+      <h1 className="titulo">Algo deu errado aqui</h1>
+      <div className="aviso">
+        <span style={{ flexShrink: 0 }}><Icone nome="alerta" tamanho={22} traco={2} /></span>
+        <span>
+          Não consegui carregar esta tela. Seus dados não foram apagados. Feche e abra o app de novo. Se continuar, use "Reportar problema" em Configurações › Sistema.
+          <br />
+          <span className="pequeno" style={{ opacity: 0.8, wordBreak: "break-word" }}>Detalhe técnico: {erro}</span>
+        </span>
+      </div>
+      <div><button className="btn btn-destaque" onClick={() => window.location.reload()}>Recarregar</button></div>
+    </div>
+  );
+}

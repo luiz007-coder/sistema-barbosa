@@ -1,8 +1,5 @@
-﻿Versão 0.2.0
+Versão 0.2.1
 
-- Recibo em PDF de cada parcela paga, com o valor por extenso e espaço para assinatura;
-- Espelho da venda em PDF, com compradores, unidade, plano da entrada e cronograma completo;
-- Proposta de compra em PDF direto da ficha, antes mesmo de salvar a venda;
-- Extrato de pagamentos e declaração de quitação da entrada em PDF;
-- Ficha do cliente e relação de todas as vendas em PDF;
+- Corrige os acentos do texto "O que há de novo";
+- Comprovantes em PDF de tudo: recibo de cada parcela paga, espelho da venda, proposta de compra, extrato de pagamentos, declaração de quitação, ficha do cliente e relação de vendas;
 - Os PDFs ficam em Documentos › Sistema Barbosa › Comprovantes e abrem sozinhos.

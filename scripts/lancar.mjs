@@ -27,6 +27,11 @@ if (out("git tag -l v" + nova)) {
 }
 
 const changelog = fs.readFileSync("CHANGELOG.md", "utf8");
+if (/Ã|â€|Â|\uFFFD/.test(changelog)) {
+  console.error("\n✖ O CHANGELOG.md está com acentos estragados (ex.: \"VersÃ£o\").");
+  console.error("  Abra o arquivo no VS Code, corrija o texto, salve (Ctrl+S) e rode de novo.\n");
+  process.exit(1);
+}
 if (!changelog.includes(nova)) {
   console.log(`\n⚠  O CHANGELOG.md não cita a versão ${nova}. É ele que vira a descrição da release.`);
   console.log("   Se quiser, aperte Ctrl+C agora, atualize o arquivo e rode de novo. Continuando em 5 s…\n");

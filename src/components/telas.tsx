@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Update } from "@tauri-apps/plugin-updater";
 import { instalarAtualizacao, ProgressoDownload } from "../lib/servicos";
-import { bytes } from "../lib/format";
+import { bytes, consertarAcentos } from "../lib/format";
 import { Icone, mensagemErro } from "./ui";
 
 // ---------- Abertura (loading curtinho) ----------
@@ -89,7 +89,7 @@ export function TelaAtualizacao({ info, versaoAtual, aoFechar, aoTentarDeNovo }:
             {info.update.body && (
               <div className="notas">
                 <h2 className="grupo" style={{ marginBottom: 8 }}>O que muda</h2>
-                <pre className="texto-novidades">{info.update.body}</pre>
+                <pre className="texto-novidades">{consertarAcentos(info.update.body)}</pre>
               </div>
             )}
             {ocupado ? (

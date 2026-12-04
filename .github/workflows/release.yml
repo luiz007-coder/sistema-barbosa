@@ -54,6 +54,10 @@ jobs:
         id: notas
         shell: bash
         run: |
+          if grep -qP 'Ã|â€|Â' CHANGELOG.md; then
+            echo "::error::CHANGELOG.md está com acentos estragados. Corrija no VS Code e envie de novo."
+            exit 1
+          fi
           {
             echo "texto<<FIM_DAS_NOTAS"
             cat CHANGELOG.md

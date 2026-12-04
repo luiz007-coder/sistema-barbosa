@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";
 import { hashSenha, useSettings } from "./lib/settings";
 import { getDb } from "./lib/db";
+import { consertarAcentos } from "./lib/format";
 import { avisarVencimentos, backupAutomaticoSePreciso, procurarAtualizacao } from "./lib/servicos";
 import { EstadoAtualizacao, Splash, TelaAtualizacao } from "./components/telas";
 import { Icone, Modal, mensagemErro, useFeedback } from "./components/ui";
@@ -221,7 +222,7 @@ export default function App() {
 
       {novidades && (
         <Modal titulo="O que há de novo" aoFechar={() => setNovidades(false)}>
-          <pre className="texto-novidades">{changelog}</pre>
+          <pre className="texto-novidades">{consertarAcentos(changelog)}</pre>
           <div className="acoes"><button className="btn btn-primario" onClick={() => setNovidades(false)}>Entendi</button></div>
         </Modal>
       )}

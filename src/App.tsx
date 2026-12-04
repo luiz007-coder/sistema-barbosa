@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";
-import type { Update } from "@tauri-apps/plugin-updater";
 import { hashSenha, useSettings } from "./lib/settings";
-import { avisarVencimentos, backupAutomaticoSePreciso, instalarAtualizacao, procurarAtualizacao } from "./lib/servicos";
+import { avisarVencimentos, backupAutomaticoSePreciso, procurarAtualizacao } from "./lib/servicos";
+import { EstadoAtualizacao, Splash, TelaAtualizacao } from "./components/telas";
 import { Icone, Modal, mensagemErro, useFeedback } from "./components/ui";
 import Inicio from "./pages/Inicio";
 import NovaVenda from "./pages/NovaVenda";
@@ -27,10 +27,35 @@ export default function App() {
   const [rota, setRota] = useState<Rota>({ pagina: "inicio" });
   const [bloqueado, setBloqueado] = useState<boolean | null>(null);
   const [novidades, setNovidades] = useState(false);
-  const [atualizacao, setAtualizacao] = useState<Update | null>(null);
-  const [progresso, setProgresso] = useState<number | null>(null);
+  const [atualizacao, setAtualizacao] = useState<EstadoAtualizacao | null>(null);
+  const [versao, setVersao] = useState("");
+  const [splash, setSplash] = useState<"visivel" | "saindo" | "fim">("visivel");
+  const abertoEm = useRef(Date.now());
   const iniciou = useRef(false);
   const ultimaAtividade = useRef(Date.now());
+
+  // Loading curtinho: fica no mínimo 0,9 s e some suave.
+  useEffect(() => {
+    if (!pronto) return;
+    const resta = Math.max(0, 900 - (Date.now() - abertoEm.current));
+    const t1 = setTimeout(() => setSplash("saindo"), resta);
+    const t2 = setTimeout(() => setSplash("fim"), resta + 260);
+    return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
+    };
+  }, [pronto]);
+
+  async function verificarAtualizacao() {
+    setAtualizacao({ estado: "verificando" });
+    try {
+      const [up] = await Promise.all([procurarAtualizacao(), new Promise((r) => setTimeout(r, 700))]);
+      setVarios({ ultimaVerificacao: new Date().toISOString() });
+      setAtualizacao(up ? { estado: "disponivel", update: up } : { estado: "atualizado" });
+    } catch (e) {
+      setAtualizacao({ estado: "erro", mensagem: mensagemErro(e) });
+    }
+  }
 
   const navegar: Navegar = (r) => {
     setRota(r);
@@ -43,10 +68,11 @@ export default function App() {
     iniciou.current = true;
     setBloqueado(cfg.senhaAtiva && !!cfg.senhaHash);
     (async () => {
-      const versao = await getVersion().catch(() => "");
-      if (versao && cfg.ultimaVersaoVista !== versao) {
+      const v = await getVersion().catch(() => "");
+      setVersao(v);
+      if (v && cfg.ultimaVersaoVista !== v) {
         if (cfg.ultimaVersaoVista && cfg.mostrarNovidades) setNovidades(true);
-        setVarios({ ultimaVersaoVista: versao });
+        setVarios({ ultimaVersaoVista: v });
       }
       try {
         const quando = await backupAutomaticoSePreciso(cfg);
@@ -63,12 +89,7 @@ export default function App() {
         try {
           const up = await procurarAtualizacao();
           setVarios({ ultimaVerificacao: new Date().toISOString() });
-          if (up) {
-            if (cfg.modoAtualizacao === "automatico") {
-              avisar(`Instalando a versão ${up.version}…`);
-              await instalarAtualizacao(up);
-            } else setAtualizacao(up);
-          }
+          if (up) setAtualizacao({ estado: "disponivel", update: up, autoIniciar: cfg.modoAtualizacao === "automatico" });
         } catch {
           /* sem internet ou sem release ainda: tenta de novo na próxima abertura */
         }
@@ -91,7 +112,7 @@ export default function App() {
     };
   }, [cfg.senhaAtiva, cfg.senhaHash, cfg.bloqueioMinutos]);
 
-  if (!pronto || bloqueado === null) return null;
+  if (!pronto || bloqueado === null) return <Splash saindo={false} />;
   if (bloqueado)
     return (
       <TelaSenha
@@ -123,7 +144,7 @@ export default function App() {
       case "empreendimentos":
         return <Empreendimentos />;
       case "config":
-        return <Configuracoes secaoInicial={rota.secao} abrirNovidades={() => setNovidades(true)} />;
+        return <Configuracoes secaoInicial={rota.secao} abrirNovidades={() => setNovidades(true)} verificarAtualizacao={verificarAtualizacao} />;
     }
   })();
 
@@ -174,34 +195,10 @@ export default function App() {
       )}
 
       {atualizacao && (
-        <Modal titulo={`Versão ${atualizacao.version} disponível`} aoFechar={() => progresso === null && setAtualizacao(null)}>
-          <p style={{ margin: 0, color: "var(--texto2)" }}>
-            Tem uma versão nova do Sistema Barbosa. A atualização leva menos de um minuto e o app reinicia sozinho. Seus dados continuam os mesmos.
-          </p>
-          {atualizacao.body && <pre className="texto-novidades">{atualizacao.body}</pre>}
-          {progresso !== null && (
-            <div className="barra clara" aria-label={`Baixando ${progresso}%`}><span style={{ width: `${progresso}%` }} /></div>
-          )}
-          <div className="acoes">
-            <button className="btn" disabled={progresso !== null} onClick={() => setAtualizacao(null)}>Depois</button>
-            <button
-              className="btn btn-destaque"
-              disabled={progresso !== null}
-              onClick={async () => {
-                setProgresso(0);
-                try {
-                  await instalarAtualizacao(atualizacao, setProgresso);
-                } catch (e) {
-                  setProgresso(null);
-                  avisar("Não foi possível atualizar: " + mensagemErro(e), true);
-                }
-              }}
-            >
-              {progresso === null ? "Atualizar agora" : `Baixando… ${progresso}%`}
-            </button>
-          </div>
-        </Modal>
+        <TelaAtualizacao info={atualizacao} versaoAtual={versao} aoFechar={() => setAtualizacao(null)} aoTentarDeNovo={verificarAtualizacao} />
       )}
+
+      {splash !== "fim" && <Splash saindo={splash === "saindo"} />}
     </div>
   );
 }

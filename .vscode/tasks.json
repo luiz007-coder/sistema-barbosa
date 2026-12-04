@@ -1,0 +1,37 @@
+{
+  // Ctrl+Shift+B abre o app em modo desenvolvimento.
+  // Terminal › Executar Tarefa… › "Lançar nova versão" publica no GitHub Releases.
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Abrir o app (desenvolvimento)",
+      "type": "shell",
+      "command": "npm run tauri dev",
+      "isBackground": true,
+      "problemMatcher": [],
+      "group": { "kind": "build", "isDefault": true },
+      "presentation": { "reveal": "always", "panel": "dedicated" }
+    },
+    {
+      "label": "Lançar nova versão",
+      "type": "shell",
+      "command": "npm run lancar ${input:versao}",
+      "problemMatcher": [],
+      "presentation": { "reveal": "always", "panel": "new" }
+    },
+    {
+      "label": "Instalar dependências (só quando o package.json mudar)",
+      "type": "shell",
+      "command": "npm install",
+      "problemMatcher": []
+    }
+  ],
+  "inputs": [
+    {
+      "id": "versao",
+      "type": "promptString",
+      "description": "Versão nova (ex.: 0.1.2) ou: patch, minor",
+      "default": "patch"
+    }
+  ]
+}

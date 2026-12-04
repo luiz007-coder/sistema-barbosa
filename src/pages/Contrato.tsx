@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Navegar } from "../App";
-import { buscarVenda, excluirVenda, marcarPagamento, Parcela, VendaCompleta } from "../lib/db";
+import { buscarVenda, Cliente, excluirVenda, marcarPagamento, Parcela, VendaCompleta } from "../lib/db";
 import { brl, brlCurto, data, hojeISO, mes, pct } from "../lib/format";
 import { nomeParcela, resumir } from "../lib/plano";
 import { useSettings } from "../lib/settings";
@@ -82,7 +82,7 @@ export default function Contrato({ navegar, id }: { navegar: Navegar; id: number
       <button className="voltar nao-imprimir" onClick={() => navegar({ pagina: "vendas" })}>← Vendas</button>
       <div className="cabecalho" style={{ marginTop: -12 }}>
         <div>
-          <p className="mudo" style={{ margin: 0 }}>{v.empreendimento || "Sem empreendimento"}</p>
+          <p className="mudo" style={{ margin: 0 }}>{[v.empreendimento || "Sem empreendimento", v.bloco].filter(Boolean).join(" · ")}</p>
           <h1 className="titulo" style={{ marginTop: 4 }}>{v.unidade}</h1>
           <p style={{ margin: "8px 0 0", color: "var(--texto2)" }}>{compradores || "Compradores não informados"}</p>
         </div>
@@ -123,6 +123,32 @@ export default function Contrato({ navegar, id }: { navegar: Navegar; id: number
           </span>
         </section>
       )}
+
+      <section style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+        <h2 className="secao">Compradores</h2>
+        {v.compradores.some(Boolean) ? (
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))", gap: 16 }}>
+            {v.compradores.map((c, i) => c && <FichaComprador key={c.id} c={c} titulo={i === 0 ? "Comprador" : "Cônjuge"} />)}
+          </div>
+        ) : (
+          <div className="vazio">Nenhum comprador informado. Use <b>Editar ficha</b>.</div>
+        )}
+      </section>
+
+      <section style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+        <h2 className="secao">Unidade e negociação</h2>
+        <dl className="ficha-dados" style={{ margin: 0 }}>
+          <Dado rotulo="Unidade" valor={v.unidade} />
+          <Dado rotulo="Torre / bloco" valor={v.bloco} />
+          <Dado rotulo="Andar" valor={v.andar} />
+          <Dado rotulo="Área privativa" valor={v.area ? `${String(v.area).replace(".", ",")} m²` : ""} />
+          <Dado rotulo="Vagas" valor={v.vagas ? String(v.vagas) : ""} />
+          <Dado rotulo="Data da venda" valor={v.data_venda ? data(v.data_venda) : ""} />
+          <Dado rotulo="Banco do financiamento" valor={v.banco} />
+          <Dado rotulo="Corretor" valor={v.corretor} />
+          <Dado rotulo="Mensais" valor={v.qtd_mensais ? `${v.qtd_mensais}× ${brl(v.mensal)} · todo dia ${v.dia_pagamento}` : ""} />
+        </dl>
+      </section>
 
       <section style={{ display: "flex", flexDirection: "column", gap: 14 }}>
         <div className="cabecalho" style={{ alignItems: "center" }}>
@@ -188,6 +214,38 @@ export default function Contrato({ navegar, id }: { navegar: Navegar; id: number
         <span><b style={{ color: "var(--vermelho)" }}>Excluir venda</b><br /><span className="mudo pequeno">Apaga a ficha e todos os pagamentos.</span></span>
         <button className="btn btn-perigo" onClick={excluir}><Icone nome="lixo" tamanho={18} /> Excluir…</button>
       </div>
+    </div>
+  );
+}
+
+function Dado({ rotulo, valor }: { rotulo: string; valor?: string | null }) {
+  return (
+    <div>
+      <dt>{rotulo}</dt>
+      <dd>{valor || "—"}</dd>
+    </div>
+  );
+}
+
+function FichaComprador({ c, titulo }: { c: Cliente; titulo: string }) {
+  const endereco = [c.endereco, c.bairro, [c.cidade, c.uf].filter(Boolean).join("/"), c.cep].filter(Boolean).join(" · ");
+  return (
+    <div className="cartao" style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+      <span className="mudo pequeno">{titulo}</span>
+      <span className="serif" style={{ fontSize: "1.25em" }}>{c.nome}</span>
+      <dl className="ficha-dados" style={{ margin: "8px 0 0", gridTemplateColumns: "repeat(2, minmax(0,1fr))" }}>
+        <Dado rotulo="CPF" valor={c.cpf} />
+        <Dado rotulo="RG" valor={c.rg} />
+        <Dado rotulo="Nascimento" valor={c.nascimento ? data(c.nascimento) : ""} />
+        <Dado rotulo="Estado civil" valor={c.estado_civil} />
+        <Dado rotulo="Profissão" valor={c.profissao} />
+        <Dado rotulo="Nacionalidade" valor={c.nacionalidade} />
+        <Dado rotulo="Telefone" valor={c.telefone} />
+        <Dado rotulo="E-mail" valor={c.email} />
+      </dl>
+      <dl className="ficha-dados" style={{ margin: 0, gridTemplateColumns: "1fr" }}>
+        <Dado rotulo="Endereço" valor={endereco} />
+      </dl>
     </div>
   );
 }

@@ -4,9 +4,25 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Sistema Barbosa</title>
+    <style>
+      /* Abertura exibida antes do app carregar (some sozinha). */
+      html, body { margin: 0; height: 100%; background: #f7f8fa; }
+      .splash-inicial { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; font-family: Georgia, serif; color: #0b1a2e; }
+      .splash-inicial .b { width: 72px; height: 72px; border-radius: 18px; background: #f5a524; display: flex; align-items: center; justify-content: center; font-size: 40px; font-weight: 600; }
+      .splash-inicial .t { width: 160px; height: 4px; border-radius: 999px; background: #dce2eb; overflow: hidden; }
+      .splash-inicial .t span { display: block; height: 100%; width: 40%; background: #f5a524; border-radius: 999px; animation: c 0.9s ease-in-out infinite; }
+      @keyframes c { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+      @media (prefers-color-scheme: dark) { html, body { background: #0e1622; } .splash-inicial { color: #e8edf4; } .splash-inicial .t { background: #1c2a3d; } }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div class="splash-inicial" aria-label="Carregando">
+        <div class="b">B</div>
+        <div style="font-size: 1.6em">Sistema Barbosa</div>
+        <div class="t"><span></span></div>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

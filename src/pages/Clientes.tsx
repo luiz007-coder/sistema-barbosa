@@ -1,16 +1,16 @@
 import { useEffect, useMemo, useState } from "react";
-import { Cliente, excluirCliente, listarClientes, salvarCliente } from "../lib/db";
+import { Cliente, clienteVazio, DadosCliente, excluirCliente, listarClientes, salvarCliente } from "../lib/db";
+import { buscarCEP, cpfValido, ESTADOS_CIVIS, mascaraCEP, mascaraCPF, mascaraTelefone, UFS } from "../lib/documentos";
 import { useSettings } from "../lib/settings";
 import { Icone, Modal, mensagemErro, useFeedback } from "../components/ui";
 
-const vazio = { nome: "", cpf: "", telefone: "", email: "", observacoes: "" };
 
 export default function Clientes() {
   const { cfg } = useSettings();
   const { confirmar, avisar } = useFeedback();
   const [lista, setLista] = useState<Cliente[] | null>(null);
   const [busca, setBusca] = useState("");
-  const [editando, setEditando] = useState<(typeof vazio & { id?: number }) | null>(null);
+  const [editando, setEditando] = useState<DadosCliente | null>(null);
 
   const carregar = () => listarClientes().then(setLista);
   useEffect(() => {
@@ -25,6 +25,10 @@ export default function Clientes() {
   async function salvar() {
     if (!editando?.nome.trim()) {
       avisar("Informe o nome.", true);
+      return;
+    }
+    if (editando.cpf && !cpfValido(editando.cpf)) {
+      avisar("CPF inválido. Confira os números.", true);
       return;
     }
     try {
@@ -62,7 +66,7 @@ export default function Clientes() {
           <h1 className="titulo">Clientes</h1>
           <p className="subtitulo">{lista.length === 1 ? "1 cliente" : `${lista.length} clientes`}</p>
         </div>
-        <button className="btn btn-destaque" onClick={() => setEditando({ ...vazio })}>
+        <button className="btn btn-destaque" onClick={() => setEditando(clienteVazio())}>
           <Icone nome="mais" tamanho={18} traco={2.4} /> Novo cliente
         </button>
       </div>
@@ -117,10 +121,48 @@ export default function Clientes() {
           >
             <label className="campo">Nome completo<input autoFocus value={editando.nome} onChange={(e) => setEditando({ ...editando, nome: e.target.value })} /></label>
             <div className="grade">
-              <label className="campo">CPF<input value={editando.cpf} onChange={(e) => setEditando({ ...editando, cpf: e.target.value })} placeholder="000.000.000-00" /></label>
-              <label className="campo">Telefone<input type="tel" value={editando.telefone} onChange={(e) => setEditando({ ...editando, telefone: e.target.value })} placeholder="(00) 00000-0000" /></label>
+              <label className="campo">CPF<input inputMode="numeric" value={editando.cpf} onChange={(e) => setEditando({ ...editando, cpf: mascaraCPF(e.target.value) })} placeholder="000.000.000-00" /></label>
+              <label className="campo">RG<input value={editando.rg} onChange={(e) => setEditando({ ...editando, rg: e.target.value })} /></label>
+              <label className="campo">Nascimento<input type="date" value={editando.nascimento} onChange={(e) => setEditando({ ...editando, nascimento: e.target.value })} /></label>
+              <label className="campo">
+                Estado civil
+                <select value={editando.estado_civil} onChange={(e) => setEditando({ ...editando, estado_civil: e.target.value })}>
+                  <option value="">Selecione</option>
+                  {ESTADOS_CIVIS.map((x) => <option key={x}>{x}</option>)}
+                </select>
+              </label>
+              <label className="campo">Profissão<input value={editando.profissao} onChange={(e) => setEditando({ ...editando, profissao: e.target.value })} /></label>
+              <label className="campo">Nacionalidade<input value={editando.nacionalidade} onChange={(e) => setEditando({ ...editando, nacionalidade: e.target.value })} /></label>
+              <label className="campo">Telefone<input type="tel" value={editando.telefone} onChange={(e) => setEditando({ ...editando, telefone: mascaraTelefone(e.target.value) })} placeholder="(00) 00000-0000" /></label>
+              <label className="campo">E-mail<input type="email" value={editando.email} onChange={(e) => setEditando({ ...editando, email: e.target.value })} /></label>
+              <label className="campo">
+                CEP
+                <input
+                  inputMode="numeric"
+                  value={editando.cep}
+                  placeholder="00000-000"
+                  onChange={async (e) => {
+                    const cep = mascaraCEP(e.target.value);
+                    const base = { ...editando, cep };
+                    setEditando(base);
+                    const achou = await buscarCEP(cep);
+                    if (achou) setEditando({ ...base, endereco: base.endereco || achou.endereco, bairro: achou.bairro || base.bairro, cidade: achou.cidade || base.cidade, uf: achou.uf || base.uf });
+                  }}
+                />
+              </label>
+              <label className="campo">Bairro<input value={editando.bairro} onChange={(e) => setEditando({ ...editando, bairro: e.target.value })} /></label>
             </div>
-            <label className="campo">E-mail<input type="email" value={editando.email} onChange={(e) => setEditando({ ...editando, email: e.target.value })} /></label>
+            <label className="campo">Endereço<input value={editando.endereco} onChange={(e) => setEditando({ ...editando, endereco: e.target.value })} placeholder="Rua, número e complemento" /></label>
+            <div className="grade">
+              <label className="campo">Cidade<input value={editando.cidade} onChange={(e) => setEditando({ ...editando, cidade: e.target.value })} /></label>
+              <label className="campo">
+                UF
+                <select value={editando.uf} onChange={(e) => setEditando({ ...editando, uf: e.target.value })}>
+                  <option value="">—</option>
+                  {UFS.map((u) => <option key={u}>{u}</option>)}
+                </select>
+              </label>
+            </div>
             <label className="campo">Observações<textarea value={editando.observacoes} onChange={(e) => setEditando({ ...editando, observacoes: e.target.value })} /></label>
             <div className="acoes" style={{ justifyContent: "space-between" }}>
               {editando.id ? (

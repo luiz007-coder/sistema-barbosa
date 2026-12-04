@@ -16,6 +16,8 @@ export async function closeDb() {
   dbPromise = null;
 }
 
+// ---------- Tipos ----------
+
 export interface Empreendimento {
   id: number;
   nome: string;
@@ -29,11 +31,30 @@ export interface Cliente {
   id: number;
   nome: string;
   cpf: string;
+  rg: string;
+  nascimento: string;
+  estado_civil: string;
+  profissao: string;
+  nacionalidade: string;
   telefone: string;
   email: string;
+  cep: string;
+  endereco: string;
+  bairro: string;
+  cidade: string;
+  uf: string;
   observacoes: string;
   vendas?: number;
 }
+
+export type DadosCliente = Omit<Cliente, "id" | "vendas"> & { id?: number };
+
+export const clienteVazio = (): DadosCliente => ({
+  nome: "", cpf: "", rg: "", nascimento: "", estado_civil: "", profissao: "", nacionalidade: "Brasileira",
+  telefone: "", email: "", cep: "", endereco: "", bairro: "", cidade: "", uf: "", observacoes: "",
+});
+
+const CAMPOS_CLIENTE = ["nome", "cpf", "rg", "nascimento", "estado_civil", "profissao", "nacionalidade", "telefone", "email", "cep", "endereco", "bairro", "cidade", "uf", "observacoes"] as const;
 
 export interface Parcela {
   id: number;
@@ -69,6 +90,14 @@ export interface VendaCompleta {
   comprador2_id: number | null;
   comprador1: string | null;
   comprador2: string | null;
+  compradores: (Cliente | null)[];
+  data_venda: string;
+  bloco: string;
+  andar: string;
+  area: number;
+  vagas: number;
+  banco: string;
+  corretor: string;
   valor: number;
   pct_entrada: number;
   sinal: number;
@@ -89,11 +118,20 @@ export interface VendaCompleta {
 export interface FichaVenda extends PlanoVenda {
   empreendimento: string;
   unidade: string;
-  comprador1: string;
-  comprador2: string;
+  bloco: string;
+  andar: string;
+  area: number;
+  vagas: number;
+  dataVenda: string;
+  banco: string;
+  corretor: string;
+  comprador1: DadosCliente;
+  comprador2: DadosCliente;
   indice: string;
   observacoes: string;
 }
+
+// ---------- Empreendimentos ----------
 
 export async function listarEmpreendimentos(): Promise<Empreendimento[]> {
   const db = await getDb();
@@ -134,6 +172,8 @@ async function acharOuCriarEmpreendimento(nome: string, entrega: string): Promis
   return salvarEmpreendimento({ nome: n, construtora: "", endereco: "", entrega });
 }
 
+// ---------- Clientes ----------
+
 export async function listarClientes(): Promise<Cliente[]> {
   const db = await getDb();
   return db.select<Cliente[]>(
@@ -142,14 +182,16 @@ export async function listarClientes(): Promise<Cliente[]> {
   );
 }
 
-export async function salvarCliente(c: Omit<Cliente, "id"> & { id?: number }) {
+export async function salvarCliente(c: DadosCliente): Promise<number> {
   const db = await getDb();
-  const vals = [c.nome.trim(), c.cpf.trim(), c.telefone.trim(), c.email.trim(), c.observacoes.trim()];
+  const vals = CAMPOS_CLIENTE.map((k) => String(c[k] ?? "").trim());
   if (c.id) {
-    await db.execute(`UPDATE clientes SET nome=$1, cpf=$2, telefone=$3, email=$4, observacoes=$5 WHERE id=$6`, [...vals, c.id]);
+    const sets = CAMPOS_CLIENTE.map((k, i) => `${k}=$${i + 1}`).join(", ");
+    await db.execute(`UPDATE clientes SET ${sets} WHERE id=$${CAMPOS_CLIENTE.length + 1}`, [...vals, c.id]);
     return c.id;
   }
-  const r = await db.execute(`INSERT INTO clientes (nome, cpf, telefone, email, observacoes) VALUES ($1,$2,$3,$4,$5)`, vals);
+  const ph = CAMPOS_CLIENTE.map((_, i) => `$${i + 1}`).join(",");
+  const r = await db.execute(`INSERT INTO clientes (${CAMPOS_CLIENTE.join(",")}) VALUES (${ph})`, vals);
   return Number(r.lastInsertId);
 }
 
@@ -160,14 +202,29 @@ export async function excluirCliente(id: number) {
   await db.execute(`DELETE FROM clientes WHERE id = $1`, [id]);
 }
 
-async function acharOuCriarCliente(nome: string): Promise<number | null> {
-  const n = nome.trim();
-  if (!n) return null;
+/** Grava o comprador da ficha: atualiza quem já existe (por id, CPF ou nome) sem apagar dados já preenchidos. */
+async function salvarComprador(c: DadosCliente): Promise<number | null> {
+  const nome = c.nome.trim();
+  if (!nome) return null;
   const db = await getDb();
-  const achou = await db.select<{ id: number }[]>(`SELECT id FROM clientes WHERE nome = $1 COLLATE NOCASE`, [n]);
-  if (achou.length) return achou[0].id;
-  return salvarCliente({ nome: n, cpf: "", telefone: "", email: "", observacoes: "" });
+  let id = c.id;
+  const cpf = c.cpf.replace(/\D/g, "");
+  if (!id && cpf) {
+    const r = await db.select<{ id: number }[]>(`SELECT id FROM clientes WHERE REPLACE(REPLACE(cpf,'.',''),'-','') = $1`, [cpf]);
+    id = r[0]?.id;
+  }
+  if (!id) {
+    const r = await db.select<{ id: number }[]>(`SELECT id FROM clientes WHERE nome = $1 COLLATE NOCASE`, [nome]);
+    id = r[0]?.id;
+  }
+  if (!id) return salvarCliente({ ...c, id: undefined });
+  const campos = CAMPOS_CLIENTE.filter((k) => k !== "observacoes");
+  const sets = campos.map((k, i) => `${k} = COALESCE(NULLIF($${i + 1}, ''), ${k})`).join(", ");
+  await db.execute(`UPDATE clientes SET ${sets} WHERE id = $${campos.length + 1}`, [...campos.map((k) => String(c[k] ?? "").trim()), id]);
+  return id;
 }
+
+// ---------- Vendas ----------
 
 export async function listarVendas(): Promise<VendaLista[]> {
   const db = await getDb();
@@ -188,7 +245,7 @@ export async function listarVendas(): Promise<VendaLista[]> {
 
 export async function buscarVenda(id: number): Promise<VendaCompleta | null> {
   const db = await getDb();
-  const linhas = await db.select<Omit<VendaCompleta, "intermediarias" | "parcelas">[]>(
+  const linhas = await db.select<Omit<VendaCompleta, "intermediarias" | "parcelas" | "compradores">[]>(
     `SELECT v.*, e.nome AS empreendimento, c1.nome AS comprador1, c2.nome AS comprador2
        FROM vendas v
        LEFT JOIN empreendimentos e ON e.id = v.empreendimento_id
@@ -202,43 +259,53 @@ export async function buscarVenda(id: number): Promise<VendaCompleta | null> {
     `SELECT id, data, valor FROM intermediarias WHERE venda_id = $1 ORDER BY data`,
     [id]
   );
+  const v = linhas[0] as unknown as { comprador1_id: number | null; comprador2_id: number | null };
+  const compradores: (Cliente | null)[] = [];
+  for (const cid of [v.comprador1_id, v.comprador2_id]) {
+    compradores.push(cid ? (await db.select<Cliente[]>(`SELECT * FROM clientes WHERE id = $1`, [cid]))[0] ?? null : null);
+  }
   const parcelas = await db.select<Parcela[]>(
     `SELECT * FROM parcelas WHERE venda_id = $1
       ORDER BY vencimento, CASE tipo WHEN 'sinal' THEN 0 WHEN 'mensal' THEN 1 WHEN 'intermediaria' THEN 2 ELSE 3 END, numero`,
     [id]
   );
-  return { ...linhas[0], intermediarias, parcelas };
+  return { ...linhas[0], compradores, intermediarias, parcelas };
 }
 
+/** Cria ou atualiza a venda e (re)gera as parcelas, mantendo o que já foi marcado como pago. */
 export async function salvarVenda(f: FichaVenda, id?: number): Promise<number> {
   const db = await getDb();
   const empId = await acharOuCriarEmpreendimento(f.empreendimento, f.entrega);
-  const c1 = await acharOuCriarCliente(f.comprador1);
-  const c2 = await acharOuCriarCliente(f.comprador2);
+  const c1 = await salvarComprador(f.comprador1);
+  const c2 = await salvarComprador(f.comprador2);
   const campos = [
     empId, f.unidade.trim(), c1, c2, f.valor, f.pctEntrada, f.sinal, f.sinalData, Math.round(f.qtdMensais),
     f.mensal, Math.round(f.diaPagamento), f.primeiraMensal, f.temCorretagem ? 1 : 0, f.pctCorretagem,
     f.indice, f.entrega, f.observacoes,
+    f.dataVenda, f.bloco.trim(), f.andar.trim(), f.area || 0, Math.round(f.vagas || 0), f.banco.trim(), f.corretor.trim(),
   ];
   let vendaId = id;
   if (vendaId) {
     await db.execute(
       `UPDATE vendas SET empreendimento_id=$1, unidade=$2, comprador1_id=$3, comprador2_id=$4, valor=$5, pct_entrada=$6,
               sinal=$7, sinal_data=$8, qtd_mensais=$9, mensal=$10, dia_pagamento=$11, primeira_mensal=$12,
-              tem_corretagem=$13, pct_corretagem=$14, indice=$15, entrega=$16, observacoes=$17
-        WHERE id=$18`,
+              tem_corretagem=$13, pct_corretagem=$14, indice=$15, entrega=$16, observacoes=$17,
+              data_venda=$18, bloco=$19, andar=$20, area=$21, vagas=$22, banco=$23, corretor=$24
+        WHERE id=$25`,
       [...campos, vendaId]
     );
   } else {
     const r = await db.execute(
       `INSERT INTO vendas (empreendimento_id, unidade, comprador1_id, comprador2_id, valor, pct_entrada, sinal, sinal_data,
-              qtd_mensais, mensal, dia_pagamento, primeira_mensal, tem_corretagem, pct_corretagem, indice, entrega, observacoes)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
+              qtd_mensais, mensal, dia_pagamento, primeira_mensal, tem_corretagem, pct_corretagem, indice, entrega, observacoes,
+              data_venda, bloco, andar, area, vagas, banco, corretor)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)`,
       campos
     );
     vendaId = Number(r.lastInsertId);
   }
 
+  // Guarda os pagamentos já feitos antes de regerar.
   const antigas = await db.select<{ tipo: string; numero: number; pago_em: string | null }[]>(
     `SELECT tipo, numero, pago_em FROM parcelas WHERE venda_id = $1 AND pago_em IS NOT NULL`,
     [vendaId]
@@ -276,6 +343,7 @@ export interface ParcelaComVenda extends Parcela {
   empreendimento: string | null;
 }
 
+/** Parcelas da entrada ainda não pagas com vencimento até `ate` (inclui as atrasadas). */
 export async function parcelasEmAberto(ate: string): Promise<ParcelaComVenda[]> {
   const db = await getDb();
   return db.select<ParcelaComVenda[]>(
@@ -288,6 +356,8 @@ export async function parcelasEmAberto(ate: string): Promise<ParcelaComVenda[]> 
     [ate]
   );
 }
+
+// ---------- Exportar / importar / backup ----------
 
 const TABELAS = ["empreendimentos", "clientes", "vendas", "intermediarias", "parcelas"] as const;
 
@@ -315,7 +385,7 @@ export async function importarTudo(json: { formato?: number; dados?: Record<stri
 export async function lancamentosCSV(): Promise<string> {
   const db = await getDb();
   const linhas = await db.select<Record<string, string | number | null>[]>(
-    `SELECT e.nome AS empreendimento, v.unidade, c1.nome AS comprador1, c2.nome AS comprador2,
+    `SELECT e.nome AS empreendimento, v.unidade, c1.nome AS comprador1, c1.cpf AS cpf1, c2.nome AS comprador2, c2.cpf AS cpf2,
             p.tipo, p.numero, p.total, p.vencimento, p.valor, p.pago_em
        FROM parcelas p JOIN vendas v ON v.id = p.venda_id
        LEFT JOIN empreendimentos e ON e.id = v.empreendimento_id
@@ -323,15 +393,16 @@ export async function lancamentosCSV(): Promise<string> {
        LEFT JOIN clientes c2 ON c2.id = v.comprador2_id
       ORDER BY e.nome, v.unidade, p.vencimento`
   );
-  const cab = ["Empreendimento", "Unidade", "Comprador 1", "Comprador 2", "Tipo", "Parcela", "Vencimento", "Valor (R$)", "Pago em"];
+  const cab = ["Empreendimento", "Unidade", "Comprador 1", "CPF 1", "Comprador 2", "CPF 2", "Tipo", "Parcela", "Vencimento", "Valor (R$)", "Pago em"];
   const esc = (s: unknown) => `"${String(s ?? "").replace(/"/g, '""')}"`;
   const corpo = linhas.map((l) =>
-    [l.empreendimento, l.unidade, l.comprador1, l.comprador2, l.tipo, `${l.numero}/${l.total}`, l.vencimento,
+    [l.empreendimento, l.unidade, l.comprador1, l.cpf1, l.comprador2, l.cpf2, l.tipo, `${l.numero}/${l.total}`, l.vencimento,
       (Number(l.valor) / 100).toFixed(2).replace(".", ","), l.pago_em ?? ""].map(esc).join(";")
   );
   return "﻿" + [cab.map(esc).join(";"), ...corpo].join("\r\n");
 }
 
+/** Cópia consistente do banco, mesmo com o app aberto. */
 export async function copiarBancoPara(caminho: string) {
   const db = await getDb();
   await db.execute(`VACUUM INTO $1`, [caminho]);

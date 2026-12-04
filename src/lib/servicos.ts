@@ -1,3 +1,4 @@
+// Backups, atualizações e notificações.
 import { invoke } from "@tauri-apps/api/core";
 import { check, Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
@@ -5,6 +6,8 @@ import { isPermissionGranted, requestPermission, sendNotification } from "@tauri
 import { closeDb, copiarBancoPara, parcelasEmAberto } from "./db";
 import { brl, hojeISO, isoDe } from "./format";
 import type { Configuracoes } from "./settings";
+
+// ---------- Backups ----------
 
 export interface BackupInfo {
   path: string;
@@ -41,6 +44,7 @@ export async function apagarTudo() {
 
 const INTERVALO_MS = { diario: 86_400_000, semanal: 7 * 86_400_000, mensal: 30 * 86_400_000 };
 
+/** Roda ao abrir o app: faz backup se já passou o intervalo escolhido. */
 export async function backupAutomaticoSePreciso(cfg: Configuracoes): Promise<string | null> {
   if (!cfg.backupAuto || !cfg.backupPasta) return null;
   const ultimo = cfg.ultimoBackup ? new Date(cfg.ultimoBackup).getTime() : 0;
@@ -49,23 +53,33 @@ export async function backupAutomaticoSePreciso(cfg: Configuracoes): Promise<str
   return new Date().toISOString();
 }
 
+// ---------- Atualizações ----------
+
 export async function procurarAtualizacao(): Promise<Update | null> {
   return check();
 }
 
-export async function instalarAtualizacao(update: Update, aoProgredir?: (pct: number) => void) {
+export interface ProgressoDownload {
+  fase: "baixando" | "instalando";
+  baixado: number;
+  total: number; // 0 quando o servidor não informa o tamanho
+}
+
+export async function instalarAtualizacao(update: Update, aoProgredir?: (p: ProgressoDownload) => void) {
   let total = 0;
   let baixado = 0;
   await update.downloadAndInstall((ev) => {
     if (ev.event === "Started") total = ev.data.contentLength ?? 0;
-    if (ev.event === "Progress") {
-      baixado += ev.data.chunkLength;
-      if (total) aoProgredir?.(Math.round((baixado / total) * 100));
-    }
+    if (ev.event === "Progress") baixado += ev.data.chunkLength;
+    if (ev.event === "Finished") return aoProgredir?.({ fase: "instalando", baixado, total });
+    aoProgredir?.({ fase: "baixando", baixado, total });
   });
   await relaunch();
 }
 
+// ---------- Notificações ----------
+
+/** Avisa uma vez por dia sobre parcelas vencendo e atrasadas. Devolve true se avisou. */
 export async function avisarVencimentos(cfg: Configuracoes): Promise<boolean> {
   const hoje = hojeISO();
   if (cfg.ultimoAviso === hoje) return false;

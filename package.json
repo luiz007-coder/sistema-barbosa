@@ -1,13 +1,14 @@
 {
   "name": "sistema-barbosa",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "lancar": "node scripts/lancar.mjs"
   },
   "dependencies": {
     "@fontsource/inter": "^5.3.0",

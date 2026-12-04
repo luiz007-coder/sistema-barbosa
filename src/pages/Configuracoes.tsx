@@ -6,12 +6,12 @@ import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { disable as desligarAutostart, enable as ligarAutostart, isEnabled as autostartLigado } from "@tauri-apps/plugin-autostart";
 import { isPermissionGranted, requestPermission, sendNotification } from "@tauri-apps/plugin-notification";
 import { relaunch } from "@tauri-apps/plugin-process";
-import type { Update } from "@tauri-apps/plugin-updater";
 import { contagens, exportarTudo, importarTudo, lancamentosCSV } from "../lib/db";
 import { bytes, dataHora, hojeISO } from "../lib/format";
 import { Configuracoes as Cfg, hashSenha, useSettings } from "../lib/settings";
-import { apagarTudo, BackupInfo, fazerBackup, instalarAtualizacao, listarBackups, procurarAtualizacao, restaurarBackup } from "../lib/servicos";
-import { Modal, mensagemErro, Opcao, Segmentado, Switch, useFeedback } from "../components/ui";
+import { apagarTudo, BackupInfo, fazerBackup, listarBackups, restaurarBackup } from "../lib/servicos";
+import { AUTOR, PLANILHA_PROBLEMAS_CHAVE, PLANILHA_PROBLEMAS_URL } from "../config";
+import { Icone, Modal, mensagemErro, Opcao, Segmentado, Switch, useFeedback } from "../components/ui";
 
 const SECOES = {
   conta: "Conta",
@@ -27,9 +27,10 @@ type Secao = keyof typeof SECOES;
 interface Props {
   secaoInicial?: string;
   abrirNovidades: () => void;
+  verificarAtualizacao: () => void;
 }
 
-export default function Configuracoes({ secaoInicial, abrirNovidades }: Props) {
+export default function Configuracoes({ secaoInicial, abrirNovidades, verificarAtualizacao }: Props) {
   const [secao, setSecao] = useState<Secao>((secaoInicial as Secao) in SECOES ? (secaoInicial as Secao) : "conta");
   return (
     <div className="pagina larga">
@@ -50,7 +51,7 @@ export default function Configuracoes({ secaoInicial, abrirNovidades }: Props) {
           {secao === "notificacoes" && <Notificacoes />}
           {secao === "regional" && <Regional />}
           {secao === "sistema" && <Sistema />}
-          {secao === "sobre" && <Sobre abrirNovidades={abrirNovidades} />}
+          {secao === "sobre" && <Sobre abrirNovidades={abrirNovidades} verificarAtualizacao={verificarAtualizacao} />}
         </div>
       </div>
     </div>
@@ -63,6 +64,8 @@ const Grupo = ({ titulo, children }: { titulo: string; children: React.ReactNode
     {children}
   </section>
 );
+
+// ---------------- Conta ----------------
 
 function Conta() {
   const { cfg, set, setVarios } = useSettings();
@@ -172,8 +175,7 @@ function Conta() {
         <span className="avatar" style={{ width: 64, height: 64, fontSize: 28, fontFamily: "var(--serif)" }} aria-hidden="true">{inicial}</span>
         <span style={{ flexGrow: 1 }}>
           <span style={{ fontWeight: 600, fontSize: "1.1em" }}>{cfg.nome || "Seu nome"}</span>
-          <br />
-          <span className="mudo pequeno">Conta local · os dados ficam só neste computador</span>
+          {(cfg.telefone || cfg.email) && <><br /><span className="mudo pequeno">{[cfg.telefone, cfg.email].filter(Boolean).join(" · ")}</span></>}
         </span>
       </div>
 
@@ -281,6 +283,8 @@ function Conta() {
   );
 }
 
+// ---------------- Aparência ----------------
+
 function Aparencia() {
   const { cfg, set } = useSettings();
   return (
@@ -314,6 +318,8 @@ function Aparencia() {
     </>
   );
 }
+
+// ---------------- Segurança ----------------
 
 function Seguranca() {
   const { cfg, set, setVarios } = useSettings();
@@ -413,6 +419,8 @@ function ModalSenha({ modo, fechar }: { modo: "criar" | "trocar" | "dica"; fecha
   );
 }
 
+// ---------------- Notificações ----------------
+
 function Notificacoes() {
   const { cfg, set } = useSettings();
   const { avisar } = useFeedback();
@@ -454,6 +462,8 @@ function Notificacoes() {
   );
 }
 
+// ---------------- Idioma e região ----------------
+
 function Regional() {
   const { cfg, set } = useSettings();
   return (
@@ -470,10 +480,13 @@ function Regional() {
   );
 }
 
+// ---------------- Sistema ----------------
+
 function Sistema() {
   const { cfg, set } = useSettings();
   const { avisar } = useFeedback();
   const [autostart, setAutostart] = useState(cfg.abrirComWindows);
+  const [formulario, setFormulario] = useState(false);
 
   useEffect(() => {
     autostartLigado().then(setAutostart).catch(() => {});
@@ -490,32 +503,6 @@ function Sistema() {
     }
   }
 
-  async function reportar() {
-    const info = await invoke<{ data_dir: string; db_bytes: number }>("storage_info", { backupDir: cfg.backupPasta }).catch(() => null);
-    const c = await contagens().catch(() => null);
-    const { senhaHash, ...semSenha } = cfg;
-    void senhaHash;
-    const texto = [
-      "Sistema Barbosa · relatório de problema",
-      `Gerado em: ${new Date().toLocaleString("pt-BR")}`,
-      `Versão do app: ${await getVersion().catch(() => "?")} (Tauri ${await getTauriVersion().catch(() => "?")})`,
-      `Sistema: ${navigator.userAgent}`,
-      `Pasta de dados: ${info?.data_dir ?? "?"} · banco ${info ? bytes(info.db_bytes) : "?"}`,
-      `Registros: ${c ? `${c.vendas} vendas, ${c.clientes} clientes, ${c.empreendimentos} empreendimentos, ${c.parcelas} parcelas` : "?"}`,
-      "",
-      "Configurações:",
-      JSON.stringify({ ...semSenha, telefone: semSenha.telefone ? "(preenchido)" : "", email: semSenha.email ? "(preenchido)" : "" }, null, 2),
-      "",
-      "O que aconteceu (escreva aqui):",
-      "",
-    ].join("\n");
-    const destino = await save({ title: "Salvar relatório", defaultPath: `relatorio-sistema-barbosa-${hojeISO()}.txt`, filters: [{ name: "Texto", extensions: ["txt"] }] });
-    if (!destino) return;
-    await invoke("write_text_file", { path: destino, contents: texto });
-    avisar("Relatório salvo. É só mandar esse arquivo no WhatsApp.");
-    revealItemInDir(destino).catch(() => {});
-  }
-
   return (
     <>
       <Grupo titulo="Inicialização">
@@ -528,8 +515,8 @@ function Sistema() {
         </Opcao>
       </Grupo>
       <Grupo titulo="Ajuda">
-        <Opcao titulo="Algo deu errado?" desc="Gera um arquivo para mandar pro suporte no WhatsApp">
-          <button className="btn btn-primario" onClick={reportar}>Reportar problema</button>
+        <Opcao titulo="Algo deu errado?" desc="Conte o que aconteceu e a mensagem chega direto pro suporte">
+          <button className="btn btn-primario" onClick={() => setFormulario(true)}>Reportar problema</button>
         </Opcao>
         <Opcao titulo="Pasta de dados do app" desc="Onde fica o banco de dados">
           <button
@@ -544,9 +531,157 @@ function Sistema() {
         </Opcao>
         <Opcao titulo="Reiniciar o app"><button className="btn" onClick={() => relaunch()}>Reiniciar</button></Opcao>
       </Grupo>
+      {formulario && <FormularioProblema fechar={() => setFormulario(false)} />}
     </>
   );
 }
+
+// ---------------- Reportar problema ----------------
+
+const TIPOS = ["Erro ou travamento", "Cálculo errado", "Sugestão", "Dúvida", "Outro"];
+const TELAS = ["Início", "Nova venda", "Vendas / Contrato", "Clientes", "Empreendimentos", "Configurações", "Atualização", "Outra"];
+const GRAVIDADES = ["Baixa", "Média", "Alta"];
+
+function Escolhas({ rotulo, opcoes, valor, aoMudar }: { rotulo: string; opcoes: string[]; valor: string; aoMudar: (v: string) => void }) {
+  return (
+    <div className="campo">
+      {rotulo}
+      <div className="escolhas" role="radiogroup" aria-label={rotulo}>
+        {opcoes.map((o) => (
+          <button key={o} type="button" role="radio" aria-checked={valor === o} className={valor === o ? "ativo" : ""} onClick={() => aoMudar(o)}>{o}</button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+async function infoTecnica(backupPasta: string) {
+  const info = await invoke<{ data_dir: string; db_bytes: number }>("storage_info", { backupDir: backupPasta }).catch(() => null);
+  const c = await contagens().catch(() => null);
+  return [
+    `Tauri ${await getTauriVersion().catch(() => "?")}`,
+    `Banco: ${info ? bytes(info.db_bytes) : "?"}`,
+    c ? `${c.vendas} vendas, ${c.clientes} clientes, ${c.empreendimentos} empreendimentos, ${c.parcelas} parcelas` : "",
+    `Tela: ${window.innerWidth}x${window.innerHeight}`,
+  ].filter(Boolean).join(" · ");
+}
+
+function FormularioProblema({ fechar }: { fechar: () => void }) {
+  const { cfg } = useSettings();
+  const { avisar } = useFeedback();
+  const [f, setF] = useState({
+    nome: cfg.nome,
+    contato: cfg.telefone || cfg.email,
+    tipo: TIPOS[0],
+    tela: TELAS[0],
+    gravidade: "Média",
+    descricao: "",
+    tecnico: true,
+  });
+  const [estado, setEstado] = useState<"editando" | "enviando" | "enviado" | "falhou">("editando");
+  const [erro, setErro] = useState("");
+
+  async function montar() {
+    return {
+      chave: PLANILHA_PROBLEMAS_CHAVE,
+      nome: f.nome.trim(),
+      contato: f.contato.trim(),
+      tipo: f.tipo,
+      tela: f.tela,
+      gravidade: f.gravidade,
+      descricao: f.descricao.trim(),
+      versao: await getVersion().catch(() => "?"),
+      sistema: f.tecnico ? navigator.userAgent : "",
+      tecnico: f.tecnico ? await infoTecnica(cfg.backupPasta) : "",
+    };
+  }
+
+  async function salvarArquivo() {
+    const d = await montar();
+    const texto = [
+      "Sistema Barbosa · problema reportado",
+      `Data: ${new Date().toLocaleString("pt-BR")}`,
+      `Nome: ${d.nome}`, `Contato: ${d.contato}`, `Tipo: ${d.tipo}`, `Onde: ${d.tela}`, `Gravidade: ${d.gravidade}`,
+      "", "O que aconteceu:", d.descricao, "", `Versão: ${d.versao}`, d.sistema, d.tecnico,
+    ].join("\n");
+    const destino = await save({ title: "Salvar relatório", defaultPath: `problema-sistema-barbosa-${hojeISO()}.txt`, filters: [{ name: "Texto", extensions: ["txt"] }] });
+    if (!destino) return;
+    await invoke("write_text_file", { path: destino, contents: texto });
+    avisar("Relatório salvo. É só mandar esse arquivo no WhatsApp.");
+    revealItemInDir(destino).catch(() => {});
+    fechar();
+  }
+
+  async function enviar() {
+    if (f.descricao.trim().length < 5) return setErro("Conte com algumas palavras o que aconteceu.");
+    setErro("");
+    if (!PLANILHA_PROBLEMAS_URL) return salvarArquivo();
+    setEstado("enviando");
+    try {
+      // text/plain evita a checagem extra (CORS) do Google; a resposta não é lida.
+      await fetch(PLANILHA_PROBLEMAS_URL, { method: "POST", mode: "no-cors", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(await montar()) });
+      setEstado("enviado");
+    } catch {
+      setEstado("falhou");
+    }
+  }
+
+  if (estado === "enviado")
+    return (
+      <Modal titulo="Recebido, obrigado!" aoFechar={fechar}>
+        <div className="ok"><Icone nome="check" tamanho={20} traco={2.4} /> Sua mensagem foi enviada pro suporte.</div>
+        <p className="mudo" style={{ margin: 0 }}>Se precisar de mais detalhes, entramos em contato{f.contato ? ` pelo ${f.contato}` : ""}.</p>
+        <div className="acoes"><button className="btn btn-primario" onClick={fechar}>Fechar</button></div>
+      </Modal>
+    );
+
+  return (
+    <Modal titulo="Reportar problema" aoFechar={fechar}>
+      <form
+        style={{ display: "flex", flexDirection: "column", gap: 16 }}
+        onSubmit={(e) => {
+          e.preventDefault();
+          enviar();
+        }}
+      >
+        <div className="grade">
+          <label className="campo">Seu nome<input value={f.nome} onChange={(e) => setF({ ...f, nome: e.target.value })} /></label>
+          <label className="campo">Telefone ou e-mail<input value={f.contato} onChange={(e) => setF({ ...f, contato: e.target.value })} placeholder="Pra gente te responder" /></label>
+        </div>
+        <Escolhas rotulo="O que é?" opcoes={TIPOS} valor={f.tipo} aoMudar={(v) => setF({ ...f, tipo: v })} />
+        <label className="campo">
+          Onde aconteceu?
+          <select value={f.tela} onChange={(e) => setF({ ...f, tela: e.target.value })}>{TELAS.map((t) => <option key={t}>{t}</option>)}</select>
+        </label>
+        <Escolhas rotulo="Quanto atrapalha?" opcoes={GRAVIDADES} valor={f.gravidade} aoMudar={(v) => setF({ ...f, gravidade: v })} />
+        <label className="campo">
+          O que aconteceu?
+          <textarea autoFocus value={f.descricao} onChange={(e) => setF({ ...f, descricao: e.target.value })} placeholder="Ex.: cliquei em Salvar venda e apareceu uma mensagem de erro…" style={{ minHeight: 120 }} />
+          {erro && <span className="erro">{erro}</span>}
+        </label>
+        <label className="caixa-marcar">
+          <input type="checkbox" checked={f.tecnico} onChange={(e) => setF({ ...f, tecnico: e.target.checked })} />
+          <span>Enviar informações técnicas (versão do app, sistema e quantidade de registros). Nenhum dado de cliente é enviado.</span>
+        </label>
+        {estado === "falhou" && (
+          <div className="aviso">
+            <span style={{ flexShrink: 0 }}><Icone nome="alerta" tamanho={22} traco={2} /></span>
+            <span>Não consegui enviar. O computador está sem internet? Você pode tentar de novo ou salvar como arquivo e mandar no WhatsApp.</span>
+          </div>
+        )}
+        <div className="acoes" style={{ justifyContent: "space-between" }}>
+          <button type="button" className="btn-link" onClick={salvarArquivo}>Salvar como arquivo</button>
+          <span className="linha">
+            <button type="button" className="btn" onClick={fechar}>Cancelar</button>
+            <button type="submit" className="btn btn-destaque" disabled={estado === "enviando"}>{estado === "enviando" ? "Enviando…" : "Enviar"}</button>
+          </span>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+// ---------------- Sobre ----------------
 
 const LICENCAS = [
   ["Tauri", "MIT / Apache-2.0"],
@@ -555,38 +690,17 @@ const LICENCAS = [
   ["Vite", "MIT"],
   ["Inter (fonte)", "SIL Open Font License 1.1"],
   ["Source Serif 4 (fonte)", "SIL Open Font License 1.1"],
+  ["Mrs Saint Delafield (fonte)", "SIL Open Font License 1.1"],
 ];
 
-function Sobre({ abrirNovidades }: { abrirNovidades: () => void }) {
+function Sobre({ abrirNovidades, verificarAtualizacao }: { abrirNovidades: () => void; verificarAtualizacao: () => void }) {
   const { cfg, set } = useSettings();
-  const { avisar } = useFeedback();
   const [versao, setVersao] = useState("");
-  const [verificando, setVerificando] = useState(false);
-  const [status, setStatus] = useState<"atualizado" | "erro" | null>(cfg.ultimaVerificacao ? "atualizado" : null);
-  const [update, setUpdate] = useState<Update | null>(null);
-  const [progresso, setProgresso] = useState<number | null>(null);
   const [licencas, setLicencas] = useState(false);
 
   useEffect(() => {
     getVersion().then(setVersao).catch(() => {});
   }, []);
-
-  async function verificar() {
-    setVerificando(true);
-    try {
-      const up = await procurarAtualizacao();
-      await set("ultimaVerificacao", new Date().toISOString());
-      if (up) setUpdate(up);
-      else {
-        setStatus("atualizado");
-        avisar("Você já está na versão mais nova");
-      }
-    } catch (e) {
-      setStatus("erro");
-      avisar("Não consegui verificar agora. Confira a internet. (" + mensagemErro(e) + ")", true);
-    }
-    setVerificando(false);
-  }
 
   return (
     <>
@@ -594,35 +708,12 @@ function Sobre({ abrirNovidades }: { abrirNovidades: () => void }) {
         <span className="marca-icone" style={{ width: 52, height: 52, fontSize: 28, borderRadius: 14 }} aria-hidden="true">B</span>
         <span style={{ flexGrow: 1 }}>
           <span className="serif" style={{ fontSize: "1.2em" }}>Sistema Barbosa {versao}</span>
-          {update ? (
-            <span className="tag" style={{ marginLeft: 8, background: "var(--ambar)", color: "#0b1a2e" }}>Versão {update.version} disponível</span>
-          ) : status === "atualizado" ? (
-            <span className="tag" style={{ marginLeft: 8, background: "var(--escuro2)", color: "var(--ambar)" }}>Atualizado</span>
-          ) : null}
           <br />
           <span className="mudo pequeno">
             {cfg.ultimaVerificacao ? `Última verificação: ${dataHora(new Date(cfg.ultimaVerificacao))}` : "Ainda não verificou atualizações"}
           </span>
         </span>
-        {update ? (
-          <button
-            className="btn btn-destaque"
-            disabled={progresso !== null}
-            onClick={async () => {
-              setProgresso(0);
-              try {
-                await instalarAtualizacao(update, setProgresso);
-              } catch (e) {
-                setProgresso(null);
-                avisar("Não foi possível atualizar: " + mensagemErro(e), true);
-              }
-            }}
-          >
-            {progresso === null ? "Atualizar agora" : `Baixando… ${progresso}%`}
-          </button>
-        ) : (
-          <button className="btn btn-destaque" disabled={verificando} onClick={verificar}>{verificando ? "Verificando…" : "Verificar atualização"}</button>
-        )}
+        <button className="btn btn-destaque" onClick={verificarAtualizacao}>Verificar atualização</button>
         <button className="btn" style={{ background: "transparent", color: "#fff", borderColor: "var(--escuro2)" }} onClick={abrirNovidades}>O que há de novo</button>
       </section>
 
@@ -638,7 +729,7 @@ function Sobre({ abrirNovidades }: { abrirNovidades: () => void }) {
           <Switch rotulo="Mostrar novidades depois de atualizar" ligado={cfg.mostrarNovidades} aoMudar={(v) => set("mostrarNovidades", v)} />
         </Opcao>
         <Opcao titulo="Procurar atualização" desc="Baixa a versão mais nova do GitHub Releases">
-          <button className="btn btn-primario" disabled={verificando} onClick={verificar}>Verificar agora</button>
+          <button className="btn btn-primario" onClick={verificarAtualizacao}>Verificar agora</button>
         </Opcao>
       </Grupo>
 
@@ -646,7 +737,12 @@ function Sobre({ abrirNovidades }: { abrirNovidades: () => void }) {
         <Opcao titulo="Novidades desta versão"><button className="btn" onClick={abrirNovidades}>Ver</button></Opcao>
         <Opcao titulo="Licenças de código aberto"><button className="btn" onClick={() => setLicencas(true)}>Ver</button></Opcao>
       </Grupo>
-      <p className="mudo" style={{ margin: 0 }}>Feito em família, com carinho.</p>
+
+      <div className="assinatura" aria-label={`Feito por ${AUTOR}`}>
+        <span className="by">By</span>
+        <span className="nome-assinado" aria-hidden="true">{AUTOR}</span>
+        <span className="linha-assinatura" aria-hidden="true" />
+      </div>
 
       {licencas && (
         <Modal titulo="Licenças de código aberto" aoFechar={() => setLicencas(false)}>
@@ -661,4 +757,3 @@ function Sobre({ abrirNovidades }: { abrirNovidades: () => void }) {
     </>
   );
 }
-

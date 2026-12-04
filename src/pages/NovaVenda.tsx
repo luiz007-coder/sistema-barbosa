@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { Navegar } from "../App";
-import { buscarVenda, Cliente, Empreendimento, FichaVenda, listarClientes, listarEmpreendimentos, salvarVenda } from "../lib/db";
+import { buscarVenda, Cliente, clienteVazio, DadosCliente, Empreendimento, FichaVenda, listarClientes, listarEmpreendimentos, salvarVenda } from "../lib/db";
+import { buscarCEP, cpfValido, ESTADOS_CIVIS, mascaraCEP, mascaraCPF, mascaraTelefone, UFS } from "../lib/documentos";
 import { brl, hojeISO, lerNumero, mes, pct } from "../lib/format";
 import { resumir, somarMeses } from "../lib/plano";
 import { CampoDinheiro, Icone, mensagemErro, Segmentado, useFeedback } from "../components/ui";
@@ -13,8 +14,15 @@ const proximoMes = () => {
 const fichaVazia = (): FichaVenda => ({
   empreendimento: "",
   unidade: "",
-  comprador1: "",
-  comprador2: "",
+  bloco: "",
+  andar: "",
+  area: 0,
+  vagas: 0,
+  dataVenda: hojeISO(),
+  banco: "",
+  corretor: "",
+  comprador1: { ...clienteVazio(), estado_civil: "Casado(a)" },
+  comprador2: { ...clienteVazio(), estado_civil: "Casado(a)" },
   valor: 0,
   pctEntrada: 20,
   sinal: 0,
@@ -58,6 +66,7 @@ export default function NovaVenda({ navegar, id }: { navegar: Navegar; id?: numb
   const [emps, setEmps] = useState<Empreendimento[]>([]);
   const [erros, setErros] = useState<Record<string, string>>({});
   const [salvando, setSalvando] = useState(false);
+  const [mesmoEndereco, setMesmoEndereco] = useState(true);
 
   useEffect(() => {
     listarClientes().then(setClientes);
@@ -69,11 +78,21 @@ export default function NovaVenda({ navegar, id }: { navegar: Navegar; id?: numb
     }
     buscarVenda(id).then((v) => {
       if (!v) return;
+      const paraFicha = (c: Cliente | null): DadosCliente => (c ? { ...clienteVazio(), ...c } : clienteVazio());
+      const [c1, c2] = v.compradores;
+      setMesmoEndereco(!c2 || !c2.endereco || (c2.endereco === c1?.endereco && c2.cep === c1?.cep));
       setF({
         empreendimento: v.empreendimento ?? "",
         unidade: v.unidade,
-        comprador1: v.comprador1 ?? "",
-        comprador2: v.comprador2 ?? "",
+        bloco: v.bloco ?? "",
+        andar: v.andar ?? "",
+        area: v.area ?? 0,
+        vagas: v.vagas ?? 0,
+        dataVenda: v.data_venda ?? "",
+        banco: v.banco ?? "",
+        corretor: v.corretor ?? "",
+        comprador1: paraFicha(c1),
+        comprador2: paraFicha(c2),
         valor: v.valor,
         pctEntrada: v.pct_entrada,
         sinal: v.sinal,
@@ -107,6 +126,9 @@ export default function NovaVenda({ navegar, id }: { navegar: Navegar; id?: numb
     if (f.valor <= 0) e.valor = "Informe o valor do imóvel.";
     if (f.qtdMensais > 0 && f.mensal > 0 && !f.primeiraMensal) e.primeiraMensal = "Informe o mês da 1ª mensal.";
     if (f.diaPagamento < 1 || f.diaPagamento > 31) e.dia = "Dia entre 1 e 31.";
+    if (f.comprador1.cpf && !cpfValido(f.comprador1.cpf)) e.cpf1 = "CPF inválido. Confira os números.";
+    if (f.comprador2.cpf && !cpfValido(f.comprador2.cpf)) e.cpf2 = "CPF inválido. Confira os números.";
+    if (!f.comprador1.nome.trim()) e.nome1 = "Informe o nome do comprador.";
     setErros(e);
     if (Object.keys(e).length) {
       avisar("Confira os campos destacados.", true);
@@ -114,7 +136,11 @@ export default function NovaVenda({ navegar, id }: { navegar: Navegar; id?: numb
     }
     setSalvando(true);
     try {
-      const novoId = await salvarVenda(f, id);
+      const c1 = f.comprador1;
+      const ficha = mesmoEndereco && f.comprador2.nome.trim()
+        ? { ...f, comprador2: { ...f.comprador2, cep: c1.cep, endereco: c1.endereco, bairro: c1.bairro, cidade: c1.cidade, uf: c1.uf } }
+        : f;
+      const novoId = await salvarVenda(ficha, id);
       avisar(id ? "Venda atualizada" : "Venda cadastrada");
       navegar({ pagina: "contrato", id: novoId });
     } catch (err) {
@@ -160,25 +186,42 @@ export default function NovaVenda({ navegar, id }: { navegar: Navegar; id?: numb
                 {erros.unidade && <span className="erro">{erros.unidade}</span>}
               </label>
               <label className="campo">
+                Torre / bloco
+                <input value={f.bloco} onChange={(e) => set("bloco", e.target.value)} placeholder="Opcional" />
+              </label>
+              <label className="campo">
+                Andar
+                <input value={f.andar} onChange={(e) => set("andar", e.target.value)} placeholder="Ex.: 2º" />
+              </label>
+              <label className="campo">
+                Área privativa (m²)
+                <CampoNumero valor={f.area} aoMudar={(v) => set("area", v)} />
+              </label>
+              <label className="campo">
+                Vagas de garagem
+                <CampoNumero valor={f.vagas} aoMudar={(v) => set("vagas", Math.round(v))} />
+              </label>
+              <label className="campo">
                 Entrega das chaves
                 <input type="month" value={f.entrega} onChange={(e) => set("entrega", e.target.value)} />
+              </label>
+              <label className="campo">
+                Data da venda
+                <input type="date" value={f.dataVenda} onChange={(e) => set("dataVenda", e.target.value)} />
               </label>
             </div>
           </section>
 
           <section style={{ display: "flex", flexDirection: "column", gap: 14 }}>
             <h2 className="secao">Compradores</h2>
-            <div className="grade-2">
-              <label className="campo">
-                Nome completo (marido)
-                <input list="lista-clientes" value={f.comprador1} onChange={(e) => set("comprador1", e.target.value)} placeholder="Nome e sobrenome" />
+            <p className="mudo pequeno" style={{ margin: 0 }}>Escolha um cliente já cadastrado pelo nome para preencher tudo sozinho. Quem é novo entra em Clientes ao salvar.</p>
+            <Comprador titulo="Comprador (marido)" valor={f.comprador1} clientes={clientes} aoMudar={(c) => set("comprador1", c)} erroNome={erros.nome1} erroCPF={erros.cpf1} comEndereco />
+            <Comprador titulo="Cônjuge (esposa)" valor={f.comprador2} clientes={clientes} aoMudar={(c) => set("comprador2", c)} erroCPF={erros.cpf2} comEndereco={!mesmoEndereco}>
+              <label className="caixa-marcar">
+                <input type="checkbox" checked={mesmoEndereco} onChange={(e) => setMesmoEndereco(e.target.checked)} />
+                Mora no mesmo endereço do comprador
               </label>
-              <label className="campo">
-                Nome completo (esposa)
-                <input list="lista-clientes" value={f.comprador2} onChange={(e) => set("comprador2", e.target.value)} placeholder="Nome e sobrenome" />
-              </label>
-            </div>
-            <p className="mudo pequeno" style={{ margin: 0 }}>Quem ainda não estiver em Clientes é cadastrado automaticamente.</p>
+            </Comprador>
           </section>
 
           <section style={{ display: "flex", flexDirection: "column", gap: 14 }}>
@@ -293,6 +336,14 @@ export default function NovaVenda({ navegar, id }: { navegar: Navegar; id?: numb
                 <option>Sem correção</option>
               </select>
             </div>
+            <div className="opcao">
+              <span className="texto">Banco do financiamento<span className="desc">Pode deixar em branco se ainda não sabe</span></span>
+              <input type="text" value={f.banco} onChange={(e) => set("banco", e.target.value)} placeholder="Ex.: Caixa" aria-label="Banco do financiamento" />
+            </div>
+            <div className="opcao">
+              <span className="texto">Corretor responsável</span>
+              <input type="text" value={f.corretor} onChange={(e) => set("corretor", e.target.value)} aria-label="Corretor responsável" />
+            </div>
             <label className="campo" style={{ marginTop: 18 }}>
               Observações
               <textarea value={f.observacoes} onChange={(e) => set("observacoes", e.target.value)} placeholder="Anotações sobre a negociação (opcional)" />
@@ -303,7 +354,7 @@ export default function NovaVenda({ navegar, id }: { navegar: Navegar; id?: numb
         <aside aria-label="Resumo da venda" style={{ flex: "1 1 320px", maxWidth: 400, display: "flex", flexDirection: "column", gap: 14, position: "sticky", top: 24 }}>
           <section className="cartao-escuro" style={{ display: "flex", flexDirection: "column", gap: 18 }}>
             <div>
-              <p className="mudo pequeno" style={{ margin: 0 }}>{(f.unidade || "Unidade") + (f.empreendimento ? ` · ${f.empreendimento}` : "")}</p>
+              <p className="mudo pequeno" style={{ margin: 0 }}>{(f.unidade || "Unidade") + (f.bloco ? ` · ${f.bloco}` : "") + (f.empreendimento ? ` · ${f.empreendimento}` : "")}</p>
               <p className="serif num" style={{ margin: "6px 0 0", fontSize: "2em" }}>{brl(f.valor)}</p>
             </div>
             <div className="barra" aria-hidden="true"><span style={{ width: `${Math.min(100, Math.max(0, f.pctEntrada))}%` }} /></div>
@@ -384,6 +435,90 @@ function Linhas({ itens, total }: { itens: [string, string][]; total?: [string, 
         <div style={{ display: "flex", justifyContent: "space-between", gap: 10, paddingTop: 8, borderTop: "1px solid var(--escuro2)", fontWeight: 600 }}>
           <span>{total[0]}</span>
           <span className="num">{total[1]}</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Comprador({ titulo, valor, aoMudar, clientes, erroNome, erroCPF, comEndereco, children }: {
+  titulo: string;
+  valor: DadosCliente;
+  aoMudar: (c: DadosCliente) => void;
+  clientes: Cliente[];
+  erroNome?: string;
+  erroCPF?: string;
+  comEndereco?: boolean;
+  children?: React.ReactNode;
+}) {
+  const [buscandoCep, setBuscandoCep] = useState(false);
+  const set = <K extends keyof DadosCliente>(k: K, v: DadosCliente[K]) => aoMudar({ ...valor, [k]: v });
+
+  function mudarNome(nome: string) {
+    const achou = clientes.find((c) => c.nome.toLowerCase() === nome.trim().toLowerCase());
+    if (achou && achou.id !== valor.id) return aoMudar({ ...clienteVazio(), ...achou, nome });
+    aoMudar({ ...valor, nome, id: achou ? valor.id : undefined });
+  }
+
+  async function mudarCep(texto: string) {
+    const cep = mascaraCEP(texto);
+    const novo = { ...valor, cep };
+    aoMudar(novo);
+    if (cep.replace(/\D/g, "").length !== 8) return;
+    setBuscandoCep(true);
+    const achou = await buscarCEP(cep);
+    if (achou) aoMudar({ ...novo, endereco: novo.endereco || achou.endereco, bairro: achou.bairro || novo.bairro, cidade: achou.cidade || novo.cidade, uf: achou.uf || novo.uf });
+    setBuscandoCep(false);
+  }
+
+  const cpfOk = valor.cpf.replace(/\D/g, "").length === 11 && cpfValido(valor.cpf);
+
+  return (
+    <div className="comprador">
+      <h3>{titulo}{valor.id && <span className="tag tag-pago">Cliente cadastrado</span>}</h3>
+      <div className="grade">
+        <label className="campo inteiro">
+          Nome completo
+          <input list="lista-clientes" value={valor.nome} onChange={(e) => mudarNome(e.target.value)} placeholder="Nome e sobrenome" aria-invalid={!!erroNome} />
+          {erroNome && <span className="erro">{erroNome}</span>}
+        </label>
+        <label className="campo">
+          CPF
+          <input inputMode="numeric" value={valor.cpf} onChange={(e) => set("cpf", mascaraCPF(e.target.value))} placeholder="000.000.000-00" aria-invalid={!!erroCPF} />
+          {erroCPF ? <span className="erro">{erroCPF}</span> : cpfOk && <span className="pequeno" style={{ color: "var(--verde)", fontWeight: 400 }}>CPF válido</span>}
+        </label>
+        <label className="campo">RG<input value={valor.rg} onChange={(e) => set("rg", e.target.value)} /></label>
+        <label className="campo">Data de nascimento<input type="date" value={valor.nascimento} onChange={(e) => set("nascimento", e.target.value)} /></label>
+        <label className="campo">
+          Estado civil
+          <select value={valor.estado_civil} onChange={(e) => set("estado_civil", e.target.value)}>
+            <option value="">Selecione</option>
+            {ESTADOS_CIVIS.map((x) => <option key={x}>{x}</option>)}
+          </select>
+        </label>
+        <label className="campo">Profissão<input value={valor.profissao} onChange={(e) => set("profissao", e.target.value)} /></label>
+        <label className="campo">Nacionalidade<input value={valor.nacionalidade} onChange={(e) => set("nacionalidade", e.target.value)} /></label>
+        <label className="campo">Telefone / WhatsApp<input type="tel" value={valor.telefone} onChange={(e) => set("telefone", mascaraTelefone(e.target.value))} placeholder="(00) 00000-0000" /></label>
+        <label className="campo">E-mail<input type="email" value={valor.email} onChange={(e) => set("email", e.target.value)} /></label>
+      </div>
+      {children}
+      {comEndereco && (
+        <div className="grade">
+          <label className="campo">
+            CEP
+            <input inputMode="numeric" value={valor.cep} onChange={(e) => mudarCep(e.target.value)} placeholder="00000-000" />
+            {buscandoCep && <span className="pequeno mudo" style={{ fontWeight: 400 }}>Buscando endereço…</span>}
+          </label>
+          <label className="campo" style={{ gridColumn: "1 / -1" }}>Endereço (rua, número e complemento)<input value={valor.endereco} onChange={(e) => set("endereco", e.target.value)} /></label>
+          <label className="campo">Bairro<input value={valor.bairro} onChange={(e) => set("bairro", e.target.value)} /></label>
+          <label className="campo">Cidade<input value={valor.cidade} onChange={(e) => set("cidade", e.target.value)} /></label>
+          <label className="campo">
+            UF
+            <select value={valor.uf} onChange={(e) => set("uf", e.target.value)}>
+              <option value="">—</option>
+              {UFS.map((u) => <option key={u}>{u}</option>)}
+            </select>
+          </label>
         </div>
       )}
     </div>

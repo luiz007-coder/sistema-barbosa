@@ -169,12 +169,20 @@ fn show_main(app: &AppHandle) {
 }
 
 fn migrations() -> Vec<Migration> {
-    vec![Migration {
-        version: 1,
-        description: "esquema inicial",
-        sql: include_str!("../migrations/001_inicial.sql"),
-        kind: MigrationKind::Up,
-    }]
+    vec![
+        Migration {
+            version: 1,
+            description: "esquema inicial",
+            sql: include_str!("../migrations/001_inicial.sql"),
+            kind: MigrationKind::Up,
+        },
+        Migration {
+            version: 2,
+            description: "dados completos dos compradores e da unidade",
+            sql: include_str!("../migrations/002_dados_completos.sql"),
+            kind: MigrationKind::Up,
+        },
+    ]
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]

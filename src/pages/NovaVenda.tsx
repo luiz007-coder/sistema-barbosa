@@ -123,7 +123,28 @@ export default function NovaVenda({ navegar, id }: { navegar: Navegar; id?: numb
   }, [id]);
 
   const r = useMemo(() => resumir(f), [f]);
-  const set = <K extends keyof FichaVenda>(k: K, v: FichaVenda[K]) => setF((a) => ({ ...a, [k]: v }));
+
+  // Mensais automáticas: quem a pessoa digitou por último manda, o outro é calculado.
+  // "mensal" = calcula o valor da mensal a partir do nº de mensais; "qtd" = calcula o nº a partir do valor.
+  // Numa venda já salva, só recalcula depois que mexerem em algum valor do plano.
+  const [calcula, setCalcula] = useState<"mensal" | "qtd" | null>(id ? null : "mensal");
+  const restoMensais = r.entrada - f.sinal - r.totalIntermediarias - Math.max(0, f.chaves || 0);
+  useEffect(() => {
+    if (!calcula) return;
+    if (calcula === "mensal") {
+      const alvo = f.qtdMensais > 0 && restoMensais > 0 ? Math.floor(restoMensais / f.qtdMensais) : 0;
+      if (alvo !== f.mensal) setF((a) => ({ ...a, mensal: alvo }));
+    } else {
+      const alvo = f.mensal > 0 && restoMensais > 0 ? Math.ceil(restoMensais / f.mensal) : 0;
+      if (alvo !== f.qtdMensais) setF((a) => ({ ...a, qtdMensais: alvo }));
+    }
+  }, [calcula, restoMensais, f.qtdMensais, f.mensal]);
+
+  const CAMPOS_PLANO: (keyof FichaVenda)[] = ["valor", "pctEntrada", "sinal", "intermediarias", "chaves"];
+  const set = <K extends keyof FichaVenda>(k: K, v: FichaVenda[K]) => {
+    if (CAMPOS_PLANO.includes(k)) setCalcula((c) => c ?? "mensal");
+    setF((a) => ({ ...a, [k]: v }));
+  };
 
   const escolherEmpreendimento = (nome: string) => {
     const e = emps.find((x) => x.nome.toLowerCase() === nome.trim().toLowerCase());
@@ -278,11 +299,13 @@ export default function NovaVenda({ navegar, id }: { navegar: Navegar; id?: numb
               </label>
               <label className="campo">
                 Nº de mensais
-                <CampoNumero valor={f.qtdMensais} aoMudar={(v) => set("qtdMensais", Math.round(v))} />
+                <CampoNumero valor={f.qtdMensais} aoMudar={(v) => { setCalcula("mensal"); set("qtdMensais", Math.round(v)); }} />
+                {calcula === "qtd" && <span className="pequeno mudo" style={{ fontWeight: 400 }}>Calculado pelo valor da mensal</span>}
               </label>
               <label className="campo">
                 Valor da mensal (R$)
-                <CampoDinheiro className="num" valor={f.mensal} aoMudar={(v) => set("mensal", v)} />
+                <CampoDinheiro className="num" valor={f.mensal} aoMudar={(v) => { setCalcula("qtd"); set("mensal", v); }} />
+                {calcula === "mensal" && f.mensal > 0 && <span className="pequeno mudo" style={{ fontWeight: 400 }}>Calculado pelo nº de mensais</span>}
               </label>
               <label className="campo">
                 1ª mensal em
@@ -405,7 +428,7 @@ export default function NovaVenda({ navegar, id }: { navegar: Navegar; id?: numb
               itens={[
                 ["Sinal", brl(f.sinal)],
                 [`Mensais (${f.qtdMensais}× ${brl(f.mensal).replace("R$ ", "")})`, brl(r.totalMensais)],
-                ...(r.ajusteUltimaMensal ? ([["Última mensal (ajuste de centavos)", brl(f.mensal + r.ajusteUltimaMensal)]] as [string, string][]) : []),
+                ...(r.ajusteUltimaMensal ? ([[Math.abs(r.ajusteUltimaMensal) <= f.qtdMensais ? "Última mensal (ajuste de centavos)" : "Última mensal", brl(f.mensal + r.ajusteUltimaMensal)]] as [string, string][]) : []),
                 [`Intermediárias (${f.intermediarias.filter((i) => i.valor > 0).length})`, brl(r.totalIntermediarias)],
                 ...(r.chaves ? ([["Parcela das chaves", brl(r.chaves)]] as [string, string][]) : []),
               ]}
@@ -459,7 +482,7 @@ export default function NovaVenda({ navegar, id }: { navegar: Navegar; id?: numb
             {gerando ? "Gerando…" : "PDF da proposta"}
           </button>
           {!id && (
-            <button className="btn" onClick={() => setF(fichaVazia())}>Limpar ficha</button>
+            <button className="btn" onClick={() => { setF(fichaVazia()); setCalcula("mensal"); }}>Limpar ficha</button>
           )}
         </aside>
       </div>
@@ -527,10 +550,7 @@ function Comprador({ titulo, papel, aoMudarPapel, valor, aoMudar, clientes, erro
   return (
     <div className="comprador">
       <h3>
-        <span className="linha" style={{ gap: 10 }}>
-          {titulo}
-          {valor.id && <span className="chip verde">Cliente cadastrado</span>}
-        </span>
+        <span>{titulo}</span>
         <label className="linha" style={{ gap: 8, fontWeight: 400, fontSize: "0.9em", color: "var(--mudo)" }}>
           Papel na compra
           <select className="entrada" style={{ width: "auto", minHeight: 38, fontSize: "0.95rem" }} value={papel} onChange={(e) => aoMudarPapel(e.target.value)}>

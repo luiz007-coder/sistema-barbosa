@@ -27,6 +27,9 @@ function IconePasta({ cor = "#F5A524", conteudo }: { cor?: string; conteudo?: st
   );
 }
 
+/** Pasta de cor escura usa texto claro. */
+const escura = (cor?: string) => !!cor && parseInt(cor.slice(1, 3), 16) * 0.3 + parseInt(cor.slice(3, 5), 16) * 0.59 + parseInt(cor.slice(5, 7), 16) * 0.11 < 110;
+
 interface PastaItem {
   chave: string;
   nome: string;
@@ -44,11 +47,21 @@ function GradePastas({ itens, filtro }: { itens: PastaItem[]; filtro: string }) 
   return (
     <div className="pastas">
       {lista.map((p) => (
-        <button key={p.chave} className="pasta" onClick={p.abrir} onDoubleClick={p.abrir}>
-          {p.selo && <span className="selo">{p.selo}</span>}
-          <IconePasta cor={p.cor} conteudo={p.sigla} />
-          <span className="nome">{p.nome}</span>
-          <span className="info">{p.info}</span>
+        <button
+          key={p.chave}
+          className={escura(p.cor) ? "pasta escura" : "pasta"}
+          style={{ "--cor": p.cor ?? "#F5A524" } as React.CSSProperties}
+          onClick={p.abrir}
+          onDoubleClick={p.abrir}
+        >
+          <span className="fundo" aria-hidden="true" />
+          <span className="folha" aria-hidden="true" />
+          <span className="frente">
+            {p.sigla && <span className="numero">{p.sigla}</span>}
+            <span className="nome">{p.nome}</span>
+            <span className="info">{p.info}</span>
+            {p.selo && <span className="selo">{p.selo}</span>}
+          </span>
         </button>
       ))}
     </div>

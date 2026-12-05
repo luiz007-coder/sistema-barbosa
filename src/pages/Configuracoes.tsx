@@ -74,10 +74,10 @@ function Conta() {
   const [fazendo, setFazendo] = useState(false);
   const [restaurar, setRestaurar] = useState<BackupInfo[] | null>(null);
   const [exportar, setExportar] = useState(false);
-  const [espaco, setEspaco] = useState<{ db_bytes: number; backups_bytes: number } | null>(null);
+  const [espaco, setEspaco] = useState<{ db_bytes: number; backups_bytes: number; disco_livre?: number; disco_total?: number } | null>(null);
 
   useEffect(() => {
-    invoke<{ db_bytes: number; backups_bytes: number }>("storage_info", { backupDir: cfg.backupPasta }).then(setEspaco).catch(() => {});
+    invoke<{ db_bytes: number; backups_bytes: number; disco_livre?: number; disco_total?: number }>("storage_info", { backupDir: cfg.backupPasta }).then(setEspaco).catch(() => {});
   }, [cfg.backupPasta, cfg.ultimoBackup]);
 
   const alterado = perfil.nome !== cfg.nome || perfil.apelido !== cfg.apelido || perfil.telefone !== cfg.telefone || perfil.email !== cfg.email;
@@ -248,6 +248,16 @@ function Conta() {
         <Opcao titulo="Espaço usado" desc="Banco de dados e backups">
           <span style={{ color: "var(--texto2)", fontWeight: 500 }}>{espaco ? `${bytes(espaco.db_bytes)} + ${bytes(espaco.backups_bytes)} em backups` : "—"}</span>
         </Opcao>
+        {!!espaco?.disco_total && (
+          <Opcao titulo="Espaço no computador" desc={`${bytes(espaco.disco_livre ?? 0)} livres de ${bytes(espaco.disco_total)}`}>
+            <span style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 220 }}>
+              <span className="barra clara" style={{ flex: 1 }} aria-hidden="true">
+                <span style={{ width: `${Math.round((1 - (espaco.disco_livre ?? 0) / espaco.disco_total) * 100)}%`, background: (espaco.disco_livre ?? 0) / espaco.disco_total < 0.1 ? "var(--vermelho)" : undefined }} />
+              </span>
+              <span className="num pequeno" style={{ color: "var(--texto2)", fontWeight: 500, whiteSpace: "nowrap" }}>{Math.round((1 - (espaco.disco_livre ?? 0) / espaco.disco_total) * 100)}% usado</span>
+            </span>
+          </Opcao>
+        )}
         <div className="perigo-box" style={{ marginTop: 16 }}>
           <span><b style={{ color: "var(--vermelho)" }}>Apagar todos os dados</b><br /><span className="mudo pequeno">Não dá pra desfazer. Faça um backup antes.</span></span>
           <button className="btn btn-perigo" onClick={apagar}>Apagar tudo…</button>
@@ -737,8 +747,8 @@ function Sobre({ abrirNovidades, verificarAtualizacao }: { abrirNovidades: () =>
           </span>
         </span>
         <span className="acoes-v">
-          <button className="btn btn-destaque" onClick={verificarAtualizacao}><Icone nome="atualizar" tamanho={17} /> Procurar atualização</button>
-          <button className="btn btn-fantasma" onClick={abrirNovidades}><Icone nome="estrela" tamanho={17} /> O que há de novo</button>
+          <button className="btn btn-destaque" onClick={verificarAtualizacao}>Procurar atualização</button>
+          <button className="btn btn-fantasma" onClick={abrirNovidades}>O que há de novo</button>
         </span>
       </section>
 

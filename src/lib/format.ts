@@ -79,7 +79,9 @@ export function saudacao(): string {
 export function bytes(n: number): string {
   if (n < 1024) return `${n} B`;
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`;
-  return `${(n / 1024 / 1024).toFixed(1).replace(".", ",")} MB`;
+  if (n < 1024 ** 3) return `${(n / 1024 / 1024).toFixed(1).replace(".", ",")} MB`;
+  if (n < 1024 ** 4) return `${(n / 1024 ** 3).toFixed(n < 100 * 1024 ** 3 ? 1 : 0).replace(".", ",")} GB`;
+  return `${(n / 1024 ** 4).toFixed(1).replace(".", ",")} TB`;
 }
 
 export function dataHora(d: Date): string {

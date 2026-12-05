@@ -2,7 +2,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
     sync::atomic::{AtomicBool, Ordering},
-    time::UNIX_EPOCH,
+    time::{Duration, UNIX_EPOCH},
 };
 
 use serde::Serialize;
@@ -20,6 +20,7 @@ const MIGRACOES: &[(i64, &str, &str)] = &[
     (1, "esquema inicial", include_str!("../migrations/001_inicial.sql")),
     (2, "dados completos dos compradores e da unidade", include_str!("../migrations/002_dados_completos.sql")),
     (3, "pagamentos, chaves, empreendimentos e anexos", include_str!("../migrations/003_pagamentos_anexos.sql")),
+    (4, "indices de correcao", include_str!("../migrations/004_indices.sql")),
 ];
 
 /// Nome do arquivo do banco. O plugin SQL guarda `sqlite:barbosa.db` na pasta de configuração do app.
@@ -42,6 +43,52 @@ struct StorageInfo {
     backups_bytes: u64,
     data_dir: String,
     db_path: String,
+    disco_livre: u64,
+    disco_total: u64,
+}
+
+/// Espaço (livre, total) do disco onde fica a pasta.
+#[cfg(windows)]
+fn espaco_disco(p: &Path) -> (u64, u64) {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+    let w: Vec<u16> = p.as_os_str().encode_wide().chain(Some(0)).collect();
+    let (mut livre, mut total, mut _todo) = (0u64, 0u64, 0u64);
+    let ok = unsafe { GetDiskFreeSpaceExW(w.as_ptr(), &mut livre, &mut total, &mut _todo) };
+    if ok == 0 { (0, 0) } else { (livre, total) }
+}
+
+#[cfg(unix)]
+fn espaco_disco(p: &Path) -> (u64, u64) {
+    use std::os::unix::ffi::OsStrExt;
+    let c = match std::ffi::CString::new(p.as_os_str().as_bytes()) {
+        Ok(c) => c,
+        Err(_) => return (0, 0),
+    };
+    let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
+    if unsafe { libc::statvfs(c.as_ptr(), &mut st) } != 0 {
+        return (0, 0);
+    }
+    let bloco = st.f_frsize as u64;
+    (st.f_bavail as u64 * bloco, st.f_blocks as u64 * bloco)
+}
+
+/// Busca a série no Banco Central (SGS). Devolve o JSON como veio: [{"data":"01/01/2026","valor":"0.35"}, ...]
+#[tauri::command]
+async fn buscar_indice(serie: u32, inicio: String) -> Result<String, String> {
+    #[allow(deprecated)]
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let url = format!("https://api.bcb.gov.br/dados/serie/bcdata.sgs.{serie}/dados?formato=json&dataInicial={inicio}");
+    let cliente = reqwest::Client::builder()
+        .user_agent("SistemaBarbosa")
+        .timeout(Duration::from_secs(20))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let r = cliente.get(url).send().await.map_err(|e| format!("Sem conexão com o Banco Central: {e}"))?;
+    if !r.status().is_success() {
+        return Err(format!("O Banco Central respondeu {}", r.status()));
+    }
+    r.text().await.map_err(|e| e.to_string())
 }
 
 fn db_path(app: &AppHandle) -> Result<PathBuf, String> {
@@ -140,7 +187,10 @@ fn storage_info(app: AppHandle, backup_dir: String) -> Result<StorageInfo, Strin
         .iter()
         .map(|b| b.size)
         .sum();
+    let (disco_livre, disco_total) = espaco_disco(p.parent().unwrap_or(&p));
     Ok(StorageInfo {
+        disco_livre,
+        disco_total,
         db_bytes: file_size(&p),
         backups_bytes: backups,
         data_dir: p
@@ -396,6 +446,7 @@ pub fn run() {
             restore_backup,
             delete_database,
             storage_info,
+            buscar_indice,
             write_text_file,
             read_text_file,
             set_close_to_tray

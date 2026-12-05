@@ -9,6 +9,7 @@ import { FalhaCarregar } from "../components/telas";
 import { useComprovante } from "../components/comprovante";
 import { Modal } from "../components/ui";
 import { ListaAnexos, ModalAjuste, ModalAnexar, ModalPagamento } from "../components/pagamento";
+import { Correcao, correcaoDesde, mesBaseVenda, SERIES } from "../lib/indices";
 
 type Aba = "proximas" | "pagas" | "todas";
 
@@ -29,6 +30,16 @@ export default function Contrato({ navegar, id }: { navegar: Navegar; id: number
   useEffect(() => {
     carregar();
   }, [carregar]);
+
+  // Correção do saldo pelo índice da venda (INCC, IPCA ou IGP-M), desde o mês da venda.
+  const [corr, setCorr] = useState<Correcao | null>(null);
+  useEffect(() => {
+    setCorr(null);
+    if (!v || !SERIES[v.indice]) return;
+    let vivo = true;
+    correcaoDesde(v.indice, mesBaseVenda(v)).then((c) => vivo && setCorr(c)).catch(() => {});
+    return () => { vivo = false; };
+  }, [v?.id, v?.indice, v?.data_venda, v?.sinal_data]);
 
   if (erro) return <FalhaCarregar erro={erro} />;
   if (v === undefined) return null;
@@ -112,7 +123,11 @@ export default function Contrato({ navegar, id }: { navegar: Navegar; id: number
       <section className="resumo" aria-label="Resumo do contrato">
         <div><p className="rotulo">Valor do imóvel</p><p className="valor">{brlCurto(v.valor)}</p></div>
         <div><p className="rotulo">Entrada · {pct(v.pct_entrada)}</p><p className="valor">{brlCurto(r.entrada)}</p></div>
-        <div><p className="rotulo">Financiamento · {pct(100 - v.pct_entrada)}</p><p className="valor">{brlCurto(r.financiamento)}</p></div>
+        <div>
+          <p className="rotulo">Financiamento · {pct(100 - v.pct_entrada)}</p>
+          <p className="valor">{brlCurto(r.financiamento)}</p>
+          {corr && corr.meses > 0 && <p className="mudo pequeno" style={{ margin: "4px 0 0" }}>Corrigido: <b style={{ color: "var(--texto)" }}>{brlCurto(Math.round(r.financiamento * corr.fator))}</b></p>}
+        </div>
         <div><p className="rotulo">Corretagem{v.tem_corretagem ? ` · ${pct(v.pct_corretagem)}` : ""}</p><p className="valor">{v.tem_corretagem ? brlCurto(r.corretagem) : "—"}</p></div>
       </section>
 
@@ -126,7 +141,7 @@ export default function Contrato({ navegar, id }: { navegar: Navegar; id: number
         </div>
         <div className="linha" style={{ gap: 28 }}>
           <div><p className="mudo pequeno" style={{ margin: 0 }}>Falta da entrada</p><p className="num" style={{ margin: "4px 0 0", fontWeight: 600 }}>{brl(plano - pago)}</p></div>
-          <div><p className="mudo pequeno" style={{ margin: 0 }}>Correção do saldo</p><p style={{ margin: "4px 0 0", fontWeight: 600 }}>{v.indice}</p></div>
+          <div><p className="mudo pequeno" style={{ margin: 0 }}>Correção do saldo</p><p style={{ margin: "4px 0 0", fontWeight: 600 }}>{v.indice}{corr && corr.meses > 0 ? ` +${pct(corr.pct)}` : ""}</p></div>
           <div><p className="mudo pequeno" style={{ margin: 0 }}>Previsão de entrega</p><p style={{ margin: "4px 0 0", fontWeight: 600, color: "var(--ambar)" }}>{mes(v.entrega)}</p></div>
         </div>
       </section>
@@ -235,6 +250,13 @@ export default function Contrato({ navegar, id }: { navegar: Navegar; id: number
           <p className="mudo pequeno" style={{ margin: 0 }}>
             O saldo de {brl(financiamento.valor)} é financiado na entrega
             {v.indice !== "Sem correção" ? ` e corrigido pelo ${v.indice} até lá` : ""}.
+            {corr && corr.meses > 0 && (
+              <>
+                {" "}Com o {corr.indice} de {mes(corr.de)} a {mes(corr.ate)} (+{pct(corr.pct)}), hoje ele está em <b style={{ color: "var(--texto)" }}>{brl(Math.round(financiamento.valor * corr.fator))}</b>.
+              </>
+            )}
+            {corr && corr.meses === 0 && !corr.aviso && <> O {corr.indice} dos meses depois da venda ainda não foi divulgado.</>}
+            {corr?.aviso && <> {corr.aviso}</>}
           </p>
         )}
         <div className="cabecalho" style={{ alignItems: "center", marginTop: 12 }}>

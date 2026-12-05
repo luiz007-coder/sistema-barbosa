@@ -53,14 +53,15 @@ export function resumir(p: PlanoVenda): Resumo {
   const totalIntermediarias = p.intermediarias.reduce((a, i) => a + (i.valor || 0), 0);
   const chaves = Math.max(0, p.chaves || 0);
   let totalMensais = qtd * p.mensal;
-  // Diferença de poucos centavos (menos de 1 centavo por mensal) é arredondamento:
-  // a última mensal absorve, e o plano fecha certinho com a entrada.
+  // A última mensal absorve a diferença quando ela é:
+  //  - arredondamento (menos de 1 centavo por mensal), ou
+  //  - a sobra de uma mensal (ex.: 1.500 × 7 passa da entrada em 300 → a última fica 1.200).
   const bruta = p.sinal + totalMensais + totalIntermediarias + chaves - entrada;
-  const ajusteUltimaMensal = bruta !== 0 && qtd > 0 && p.mensal > 0 && Math.abs(bruta) <= qtd ? -bruta : 0;
+  const ajusteUltimaMensal = bruta !== 0 && qtd > 0 && p.mensal > 0 && (Math.abs(bruta) <= qtd || (bruta > 0 && bruta < p.mensal)) ? -bruta : 0;
   totalMensais += ajusteUltimaMensal;
   const plano = p.sinal + totalMensais + totalIntermediarias + chaves;
   const corretagem = p.temCorretagem ? Math.round((p.valor * (p.pctCorretagem || 0)) / 100) : 0;
-  const mensalSugerida = qtd > 0 ? Math.floor((entrada - p.sinal - totalIntermediarias - chaves) / qtd) : 0;
+  const mensalSugerida = qtd > 0 ? Math.max(0, Math.floor((entrada - p.sinal - totalIntermediarias - chaves) / qtd)) : 0;
   return {
     entrada,
     financiamento,

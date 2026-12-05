@@ -1,6 +1,6 @@
 [package]
 name = "sistema-barbosa"
-version = "0.3.0"
+version = "0.3.1"
 description = "Sistema Barbosa - controle de vendas de imóveis na planta"
 authors = ["Família Barbosa"]
 edition = "2021"
@@ -25,6 +25,15 @@ serde = { version = "1", features = ["derive"] }
 sqlx = { version = "0.9.1", default-features = false, features = ["sqlite", "runtime-tokio"] }
 sha2 = "0.11"
 serde_json = "1"
+# Já vêm com o atualizador; aqui só para buscar o INCC/IPCA/IGP-M no Banco Central.
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-updater = "2"

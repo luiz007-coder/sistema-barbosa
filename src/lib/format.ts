@@ -184,3 +184,9 @@ export function consertarAcentos(texto: string): string {
   }
   return t;
 }
+
+/** "23" ou "Apto 23" → "Apto 23". */
+export const apto = (u?: string | null) => {
+  const n = (u ?? "").trim().replace(/^ap(to|artamento)?\.?\s*(n[º°o]\.?\s*)?/i, "");
+  return n ? `Apto ${n}` : "Apto";
+};

@@ -554,7 +554,7 @@ function Sistema() {
 // ---------------- Reportar problema ----------------
 
 const TIPOS = ["Erro ou travamento", "Cálculo errado", "Sugestão", "Dúvida", "Outro"];
-const TELAS = ["Início", "Nova venda", "Vendas / Contrato", "Clientes", "Empreendimentos", "Configurações", "Atualização", "Outra"];
+const TELAS = ["Início", "Nova venda", "Vendas", "Clientes", "Empreendimentos", "Configurações", "Atualização", "Outra"];
 const GRAVIDADES = ["Baixa", "Média", "Alta"];
 
 function Escolhas({ rotulo, opcoes, valor, aoMudar }: { rotulo: string; opcoes: string[]; valor: string; aoMudar: (v: string) => void }) {
@@ -719,17 +719,27 @@ function Sobre({ abrirNovidades, verificarAtualizacao }: { abrirNovidades: () =>
 
   return (
     <>
-      <section className="cartao-escuro linha" style={{ gap: 18, padding: 22, borderRadius: 16 }}>
-        <span className="marca-icone" style={{ width: 52, height: 52, fontSize: 28, borderRadius: 14 }} aria-hidden="true">B</span>
-        <span style={{ flexGrow: 1 }}>
-          <span className="serif" style={{ fontSize: "1.2em" }}>Sistema Barbosa {versao}</span>
-          <br />
-          <span className="mudo pequeno">
-            {cfg.ultimaVerificacao ? `Última verificação: ${dataHora(new Date(cfg.ultimaVerificacao))}` : "Ainda não verificou atualizações"}
+      <section className="painel-versao" aria-label="Versão instalada">
+        <span className="logo" aria-hidden="true">B</span>
+        <span style={{ minWidth: 0, position: "relative", zIndex: 1 }}>
+          <span className="pequeno" style={{ color: "#9fb0c6", letterSpacing: "0.08em", textTransform: "uppercase", fontWeight: 600 }}>Sistema Barbosa</span>
+          <span className="numero" style={{ display: "block", marginTop: 6 }}>Versão {versao || "…"}</span>
+          <span className="status">
+            <span className="ponto" style={cfg.modoAtualizacao === "nunca" ? { background: "#e0b252", boxShadow: "0 0 0 4px rgba(224,178,82,0.18)" } : undefined} />
+            {cfg.modoAtualizacao === "nunca"
+              ? "Verificação automática desligada"
+              : cfg.ultimaVerificacao
+                ? `Verificado em ${dataHora(new Date(cfg.ultimaVerificacao))}`
+                : "Ainda não procurou atualizações"}
+          </span>
+          <span className="status" style={{ marginTop: 4, display: "flex" }}>
+            {{ perguntar: "Pergunta antes de instalar versões novas", automatico: "Instala as versões novas sozinho", nunca: "Você procura manualmente" }[cfg.modoAtualizacao]}
           </span>
         </span>
-        <button className="btn btn-destaque" onClick={verificarAtualizacao}>Verificar atualização</button>
-        <button className="btn" style={{ background: "transparent", color: "#fff", borderColor: "var(--escuro2)" }} onClick={abrirNovidades}>O que há de novo</button>
+        <span className="acoes-v">
+          <button className="btn btn-destaque" onClick={verificarAtualizacao}><Icone nome="atualizar" tamanho={17} /> Procurar atualização</button>
+          <button className="btn btn-fantasma" onClick={abrirNovidades}><Icone nome="estrela" tamanho={17} /> O que há de novo</button>
+        </span>
       </section>
 
       <Grupo titulo="Atualizações">
@@ -743,8 +753,8 @@ function Sobre({ abrirNovidades, verificarAtualizacao }: { abrirNovidades: () =>
         <Opcao titulo="Mostrar novidades depois de atualizar">
           <Switch rotulo="Mostrar novidades depois de atualizar" ligado={cfg.mostrarNovidades} aoMudar={(v) => set("mostrarNovidades", v)} />
         </Opcao>
-        <Opcao titulo="Procurar atualização" desc="Baixa a versão mais nova do GitHub Releases">
-          <button className="btn btn-primario" onClick={verificarAtualizacao}>Verificar agora</button>
+        <Opcao titulo="Procurar atualização" desc="Procura a versão mais nova">
+          <button className="btn btn-primario" onClick={verificarAtualizacao}>Procurar agora</button>
         </Opcao>
       </Grupo>
 

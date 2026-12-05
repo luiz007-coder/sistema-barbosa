@@ -19,6 +19,23 @@ const CAMINHOS: Record<string, string> = {
   lixo: "M3 6h18M8 6V4h8v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6",
   editar: "M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z",
   cadeado: "M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4",
+  pasta: "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
+  clipe: "M21.4 11.1l-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5",
+  arquivo: "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6",
+  pdf: "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h2a1.5 1.5 0 0 1 0 3H8v-5M8 18v-2",
+  direita: "M9 18l6-6-6-6",
+  baixo: "M6 9l6 6 6-6",
+  ordenar: "M7 15l5 5 5-5M7 9l5-5 5 5",
+  dinheiro: "M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6",
+  relogio: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 6v6l4 2",
+  chave: "M15 7a4 4 0 1 1-3.9 5H3v3h3v3h3v-3h2.1A4 4 0 0 1 15 7zM16 10h.01",
+  telefone: "M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z",
+  atualizar: "M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5",
+  estrela: "M12 2l3.1 6.3 6.9 1-5 4.9 1.2 6.8-6.2-3.2-6.2 3.2L7 14.2 2 9.3l6.9-1z",
+  grade: "M3 3h7v7H3zM14 3h7v7h-7zM14 14h7v7h-7zM3 14h7v7H3z",
+  usuario: "M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z",
+  editarLapis: "M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z",
+  enviar: "M22 2L11 13M22 2l-7 20-4-9-9-4z",
 };
 
 export function Icone({ nome, tamanho = 20, traco = 1.8, cor = "currentColor" }: { nome: keyof typeof CAMINHOS | string; tamanho?: number; traco?: number; cor?: string }) {
@@ -93,7 +110,7 @@ export function Opcao({ titulo, desc, children, perigo }: { titulo: string; desc
 
 // ---------- Modal ----------
 
-export function Modal({ titulo, children, aoFechar }: { titulo: string; children: ReactNode; aoFechar: () => void }) {
+export function Modal({ titulo, children, aoFechar, largura, subtitulo }: { titulo: string; children: ReactNode; aoFechar: () => void; largura?: number; subtitulo?: ReactNode }) {
   useEffect(() => {
     const fn = (e: KeyboardEvent) => e.key === "Escape" && aoFechar();
     window.addEventListener("keydown", fn);
@@ -101,8 +118,14 @@ export function Modal({ titulo, children, aoFechar }: { titulo: string; children
   }, [aoFechar]);
   return (
     <div className="modal-fundo" onMouseDown={(e) => e.target === e.currentTarget && aoFechar()}>
-      <div className="modal" role="dialog" aria-modal="true" aria-label={titulo}>
-        <h2>{titulo}</h2>
+      <div className="modal" role="dialog" aria-modal="true" aria-label={titulo} style={largura ? { width: `min(${largura}px, 100%)` } : undefined}>
+        <div className="modal-topo">
+          <div>
+            <h2>{titulo}</h2>
+            {subtitulo && <p className="mudo pequeno" style={{ margin: "4px 0 0" }}>{subtitulo}</p>}
+          </div>
+          <button type="button" className="btn-fechar" aria-label="Fechar" onClick={aoFechar}><Icone nome="fechar" tamanho={18} traco={2} /></button>
+        </div>
         {children}
       </div>
     </div>
@@ -181,3 +204,120 @@ export function useFeedback() {
 }
 
 export const mensagemErro = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+// ---------- Autocomplete (substitui a setinha do navegador) ----------
+
+export interface OpcaoBusca {
+  id: number | string;
+  titulo: string;
+  sub?: string;
+}
+
+const semAcento = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+/** Campo de texto com lista de sugestões própria. Digitar algo novo também vale. */
+export function Autocomplete({
+  valor,
+  aoMudar,
+  opcoes,
+  aoEscolher,
+  placeholder,
+  rotuloNovo = "Novo cadastro",
+  invalido,
+  autoFocus,
+}: {
+  valor: string;
+  aoMudar: (texto: string) => void;
+  opcoes: OpcaoBusca[];
+  aoEscolher: (o: OpcaoBusca) => void;
+  placeholder?: string;
+  rotuloNovo?: string;
+  invalido?: boolean;
+  autoFocus?: boolean;
+}) {
+  const [aberto, setAberto] = useState(false);
+  const [ativo, setAtivo] = useState(0);
+  const q = semAcento(valor.trim());
+  const filtradas = (q ? opcoes.filter((o) => semAcento(`${o.titulo} ${o.sub ?? ""}`).includes(q)) : opcoes).slice(0, 7);
+  const exato = opcoes.some((o) => semAcento(o.titulo) === q);
+  const mostrar = aberto && (filtradas.length > 0 || (q && !exato));
+
+  function escolher(o: OpcaoBusca) {
+    aoEscolher(o);
+    setAberto(false);
+  }
+
+  return (
+    <div className="autocomplete">
+      <input
+        value={valor}
+        placeholder={placeholder}
+        autoFocus={autoFocus}
+        aria-invalid={invalido}
+        aria-autocomplete="list"
+        aria-expanded={!!mostrar}
+        onFocus={() => setAberto(true)}
+        onBlur={() => setTimeout(() => setAberto(false), 150)}
+        onChange={(e) => {
+          aoMudar(e.target.value);
+          setAberto(true);
+          setAtivo(0);
+        }}
+        onKeyDown={(e) => {
+          if (!mostrar) return;
+          if (e.key === "ArrowDown") {
+            e.preventDefault();
+            setAtivo((a) => Math.min(a + 1, filtradas.length - 1));
+          } else if (e.key === "ArrowUp") {
+            e.preventDefault();
+            setAtivo((a) => Math.max(a - 1, 0));
+          } else if (e.key === "Enter" && filtradas[ativo]) {
+            e.preventDefault();
+            escolher(filtradas[ativo]);
+          } else if (e.key === "Escape") setAberto(false);
+        }}
+      />
+      {mostrar && (
+        <div className="autocomplete-lista" role="listbox">
+          {filtradas.map((o, i) => (
+            <button
+              type="button"
+              key={o.id}
+              role="option"
+              aria-selected={i === ativo}
+              className={i === ativo ? "ativo" : ""}
+              onMouseDown={(e) => e.preventDefault()}
+              onMouseEnter={() => setAtivo(i)}
+              onClick={() => escolher(o)}
+            >
+              <span className="iniciais" aria-hidden="true">{iniciais(o.titulo)}</span>
+              <span style={{ minWidth: 0 }}>
+                <span className="titulo">{o.titulo}</span>
+                {o.sub && <span className="sub">{o.sub}</span>}
+              </span>
+            </button>
+          ))}
+          {q && !exato && (
+            <div className="autocomplete-novo"><Icone nome="mais" tamanho={14} traco={2.4} /> {rotuloNovo}: <b>{valor.trim()}</b></div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function iniciais(nome: string) {
+  const p = nome.trim().split(/\s+/).filter(Boolean);
+  return ((p[0]?.[0] ?? "") + (p.length > 1 ? p[p.length - 1][0] : "")).toUpperCase() || "?";
+}
+
+/** Botões de escolha única com cara de "pílula" (Pix, Boleto, …). */
+export function Escolhas({ opcoes, valor, aoMudar, rotulo }: { opcoes: string[]; valor: string; aoMudar: (v: string) => void; rotulo: string }) {
+  return (
+    <div className="escolhas" role="radiogroup" aria-label={rotulo}>
+      {opcoes.map((o) => (
+        <button key={o} type="button" role="radio" aria-checked={valor === o} className={valor === o ? "ativo" : ""} onClick={() => aoMudar(o)}>{o}</button>
+      ))}
+    </div>
+  );
+}

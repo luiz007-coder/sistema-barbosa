@@ -19,6 +19,7 @@ use tauri_plugin_sql::{Migration, MigrationKind};
 const MIGRACOES: &[(i64, &str, &str)] = &[
     (1, "esquema inicial", include_str!("../migrations/001_inicial.sql")),
     (2, "dados completos dos compradores e da unidade", include_str!("../migrations/002_dados_completos.sql")),
+    (3, "pagamentos, chaves, empreendimentos e anexos", include_str!("../migrations/003_pagamentos_anexos.sql")),
 ];
 
 /// Nome do arquivo do banco. O plugin SQL guarda `sqlite:barbosa.db` na pasta de configuração do app.
@@ -194,6 +195,56 @@ fn salvar_pdf(app: AppHandle, nome: String, bytes: Vec<u8>) -> Result<String, St
     Ok(caminho.to_string_lossy().to_string())
 }
 
+#[derive(Serialize)]
+struct ArquivoAnexado {
+    caminho: String,
+    nome: String,
+    tamanho: u64,
+}
+
+/// Copia um arquivo escolhido pela pessoa para Documentos/Sistema Barbosa/Anexos/<pasta>.
+/// O original fica onde estava; o app guarda a própria cópia.
+#[tauri::command]
+fn anexar_arquivo(app: AppHandle, origem: String, pasta: String) -> Result<ArquivoAnexado, String> {
+    let docs = app.path().document_dir().map_err(|e| e.to_string())?;
+    let destino_pasta = docs.join("Sistema Barbosa").join("Anexos").join(nome_seguro(&pasta));
+    fs::create_dir_all(&destino_pasta).map_err(|e| e.to_string())?;
+    let origem_path = Path::new(&origem);
+    let nome = origem_path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| "arquivo".into());
+    let (base, ext) = match nome.rsplit_once('.') {
+        Some((b, e)) => (nome_seguro(b), format!(".{}", nome_seguro(e))),
+        None => (nome_seguro(&nome), String::new()),
+    };
+    let mut destino = destino_pasta.join(format!("{base}{ext}"));
+    let mut n = 2;
+    while destino.exists() {
+        destino = destino_pasta.join(format!("{base} ({n}){ext}"));
+        n += 1;
+    }
+    fs::copy(origem_path, &destino).map_err(|e| e.to_string())?;
+    Ok(ArquivoAnexado {
+        caminho: destino.to_string_lossy().to_string(),
+        nome,
+        tamanho: file_size(&destino),
+    })
+}
+
+/// Apaga a cópia de um anexo (só dentro da pasta de anexos do app).
+#[tauri::command]
+fn excluir_arquivo(app: AppHandle, caminho: String) -> Result<(), String> {
+    let docs = app.path().document_dir().map_err(|e| e.to_string())?;
+    let raiz = docs.join("Sistema Barbosa").join("Anexos");
+    let alvo = PathBuf::from(&caminho);
+    if !alvo.starts_with(&raiz) {
+        return Err("Arquivo fora da pasta de anexos".into());
+    }
+    let _ = fs::remove_file(&alvo);
+    Ok(())
+}
+
 #[tauri::command]
 fn caminho_comprovantes(app: AppHandle) -> Result<String, String> {
     let pasta = pasta_comprovantes(&app)?;
@@ -290,7 +341,8 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
-        .plugin(tauri_plugin_opener::init());
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_window_state::Builder::default().build());
 
     #[cfg(desktop)]
     {
@@ -334,6 +386,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             preparar_banco,
             salvar_pdf,
+            anexar_arquivo,
+            excluir_arquivo,
             caminho_comprovantes,
             default_backup_dir,
             ensure_dir,

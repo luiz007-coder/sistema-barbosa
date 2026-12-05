@@ -1,6 +1,6 @@
 import Database from "@tauri-apps/plugin-sql";
 import { invoke } from "@tauri-apps/api/core";
-import { gerarParcelas, PlanoVenda, TipoParcela } from "./plano";
+import { gerarParcelas, ModoRecalculo, PlanoVenda, redistribuir, TipoParcela } from "./plano";
 import { hojeISO } from "./format";
 
 let dbPromise: Promise<Database> | null = null;
@@ -34,9 +34,34 @@ export interface Empreendimento {
   nome: string;
   construtora: string;
   endereco: string;
+  cep: string;
+  bairro: string;
+  cidade: string;
+  uf: string;
   entrega: string;
-  unidades?: number;
+  status: string;
+  obra_pct: number;
+  torres: number;
+  andares: number;
+  total_unid: number;
+  tipologias: string;
+  lazer: string;
+  contato: string;
+  observacoes: string;
+  // calculados
+  unidades?: number; // vendas registradas
+  vgv?: number; // soma dos valores vendidos
+  recebido?: number; // entradas recebidas
 }
+
+export type DadosEmpreendimento = Omit<Empreendimento, "id" | "unidades" | "vgv" | "recebido"> & { id?: number };
+
+export const empreendimentoVazio = (): DadosEmpreendimento => ({
+  nome: "", construtora: "", endereco: "", cep: "", bairro: "", cidade: "", uf: "", entrega: "", status: "Em obras",
+  obra_pct: 0, torres: 0, andares: 0, total_unid: 0, tipologias: "", lazer: "", contato: "", observacoes: "",
+});
+
+const CAMPOS_EMP = ["nome", "construtora", "endereco", "cep", "bairro", "cidade", "uf", "entrega", "status", "obra_pct", "torres", "andares", "total_unid", "tipologias", "lazer", "contato", "observacoes"] as const;
 
 export interface Cliente {
   id: number;
@@ -76,11 +101,35 @@ export interface Parcela {
   vencimento: string;
   valor: number;
   pago_em: string | null;
+  valor_pago: number | null;
+  forma: string;
+  observacao: string;
+  ajustada: number;
 }
+
+export interface Anexo {
+  id: number;
+  venda_id: number;
+  parcela_id: number | null;
+  categoria: string;
+  nome: string;
+  caminho: string;
+  tamanho: number;
+  criado_em: string;
+}
+
+export const CATEGORIAS_ANEXO = ["Contrato", "Comprovante", "Documento pessoal", "Matrícula / escritura", "Outro"];
 
 export interface VendaLista {
   id: number;
   unidade: string;
+  bloco: string;
+  empreendimento_id: number | null;
+  comprador1_id: number | null;
+  comprador2_id: number | null;
+  telefone1: string | null;
+  atrasadas: number;
+  anexos: number;
   empreendimento: string | null;
   comprador1: string | null;
   comprador2: string | null;
@@ -102,6 +151,11 @@ export interface VendaCompleta {
   comprador1: string | null;
   comprador2: string | null;
   compradores: (Cliente | null)[];
+  anexos: Anexo[];
+  chaves: number;
+  vagas_cobertura: string;
+  papel1: string;
+  papel2: string;
   data_venda: string;
   bloco: string;
   andar: string;
@@ -136,35 +190,41 @@ export interface FichaVenda extends PlanoVenda {
   dataVenda: string;
   banco: string;
   corretor: string;
+  vagasCobertura: string;
   comprador1: DadosCliente;
   comprador2: DadosCliente;
+  papel1: string;
+  papel2: string;
   indice: string;
   observacoes: string;
 }
+
+export const PAPEIS = ["Comprador", "Cônjuge", "Companheiro(a)", "Sócio(a)", "Fiador(a)", "Procurador(a)"];
 
 // ---------- Empreendimentos ----------
 
 export async function listarEmpreendimentos(): Promise<Empreendimento[]> {
   const db = await getDb();
   return db.select<Empreendimento[]>(
-    `SELECT e.*, (SELECT COUNT(*) FROM vendas v WHERE v.empreendimento_id = e.id) AS unidades
+    `SELECT e.*,
+            (SELECT COUNT(*) FROM vendas v WHERE v.empreendimento_id = e.id) AS unidades,
+            COALESCE((SELECT SUM(v.valor) FROM vendas v WHERE v.empreendimento_id = e.id), 0) AS vgv,
+            COALESCE((SELECT SUM(COALESCE(p.valor_pago, p.valor)) FROM parcelas p JOIN vendas v ON v.id = p.venda_id
+                       WHERE v.empreendimento_id = e.id AND p.pago_em IS NOT NULL AND p.tipo <> 'financiamento'), 0) AS recebido
        FROM empreendimentos e ORDER BY e.nome COLLATE NOCASE`
   );
 }
 
-export async function salvarEmpreendimento(e: Omit<Empreendimento, "id"> & { id?: number }) {
+export async function salvarEmpreendimento(e: DadosEmpreendimento): Promise<number> {
   const db = await getDb();
+  const vals = CAMPOS_EMP.map((k) => (typeof e[k] === "number" ? e[k] : String(e[k] ?? "").trim()));
   if (e.id) {
-    await db.execute(
-      `UPDATE empreendimentos SET nome=$1, construtora=$2, endereco=$3, entrega=$4 WHERE id=$5`,
-      [e.nome.trim(), e.construtora.trim(), e.endereco.trim(), e.entrega, e.id]
-    );
+    const sets = CAMPOS_EMP.map((k, i) => `${k}=$${i + 1}`).join(", ");
+    await db.execute(`UPDATE empreendimentos SET ${sets} WHERE id=$${CAMPOS_EMP.length + 1}`, [...vals, e.id]);
     return e.id;
   }
-  const r = await db.execute(
-    `INSERT INTO empreendimentos (nome, construtora, endereco, entrega) VALUES ($1,$2,$3,$4)`,
-    [e.nome.trim(), e.construtora.trim(), e.endereco.trim(), e.entrega]
-  );
+  const ph = CAMPOS_EMP.map((_, i) => `$${i + 1}`).join(",");
+  const r = await db.execute(`INSERT INTO empreendimentos (${CAMPOS_EMP.join(",")}) VALUES (${ph})`, vals);
   return Number(r.lastInsertId);
 }
 
@@ -180,7 +240,7 @@ async function acharOuCriarEmpreendimento(nome: string, entrega: string): Promis
   const db = await getDb();
   const achou = await db.select<{ id: number }[]>(`SELECT id FROM empreendimentos WHERE nome = $1 COLLATE NOCASE`, [n]);
   if (achou.length) return achou[0].id;
-  return salvarEmpreendimento({ nome: n, construtora: "", endereco: "", entrega });
+  return salvarEmpreendimento({ ...empreendimentoVazio(), nome: n, entrega });
 }
 
 // ---------- Clientes ----------
@@ -237,16 +297,21 @@ async function salvarComprador(c: DadosCliente): Promise<number | null> {
 
 // ---------- Vendas ----------
 
+/** Valor que conta para a entrada: o que foi pago de fato, ou o valor previsto se ainda está em aberto. */
+const VALOR_EFETIVO = "CASE WHEN p.pago_em IS NOT NULL THEN COALESCE(p.valor_pago, p.valor) ELSE p.valor END";
+
 export async function listarVendas(clienteId?: number): Promise<VendaLista[]> {
   const db = await getDb();
   const filtro = clienteId ? "WHERE v.comprador1_id = $1 OR v.comprador2_id = $1" : "";
   return db.select<VendaLista[]>(
-    `SELECT v.id, v.unidade, v.valor, v.entrega,
-            e.nome AS empreendimento, c1.nome AS comprador1, c2.nome AS comprador2,
+    `SELECT v.id, v.unidade, v.bloco, v.valor, v.entrega, v.empreendimento_id, v.comprador1_id, v.comprador2_id,
+            e.nome AS empreendimento, c1.nome AS comprador1, c2.nome AS comprador2, c1.telefone AS telefone1,
             CASE WHEN v.tem_corretagem = 1 THEN CAST(ROUND(v.valor * v.pct_corretagem / 100.0) AS INTEGER) ELSE 0 END AS corretagem,
-            COALESCE((SELECT SUM(p.valor) FROM parcelas p WHERE p.venda_id = v.id AND p.tipo <> 'financiamento'), 0) AS plano_entrada,
-            COALESCE((SELECT SUM(p.valor) FROM parcelas p WHERE p.venda_id = v.id AND p.tipo <> 'financiamento' AND p.pago_em IS NOT NULL), 0) AS pago_entrada,
-            (SELECT MIN(p.vencimento) FROM parcelas p WHERE p.venda_id = v.id AND p.tipo <> 'financiamento' AND p.pago_em IS NULL) AS proximo_venc
+            COALESCE((SELECT SUM(${VALOR_EFETIVO}) FROM parcelas p WHERE p.venda_id = v.id AND p.tipo <> 'financiamento'), 0) AS plano_entrada,
+            COALESCE((SELECT SUM(COALESCE(p.valor_pago, p.valor)) FROM parcelas p WHERE p.venda_id = v.id AND p.tipo <> 'financiamento' AND p.pago_em IS NOT NULL), 0) AS pago_entrada,
+            (SELECT MIN(p.vencimento) FROM parcelas p WHERE p.venda_id = v.id AND p.tipo <> 'financiamento' AND p.pago_em IS NULL) AS proximo_venc,
+            (SELECT COUNT(*) FROM parcelas p WHERE p.venda_id = v.id AND p.tipo <> 'financiamento' AND p.pago_em IS NULL AND p.vencimento < date('now','localtime')) AS atrasadas,
+            (SELECT COUNT(*) FROM anexos a WHERE a.venda_id = v.id) AS anexos
        FROM vendas v
        LEFT JOIN empreendimentos e ON e.id = v.empreendimento_id
        LEFT JOIN clientes c1 ON c1.id = v.comprador1_id
@@ -259,7 +324,7 @@ export async function listarVendas(clienteId?: number): Promise<VendaLista[]> {
 
 export async function buscarVenda(id: number): Promise<VendaCompleta | null> {
   const db = await getDb();
-  const linhas = await db.select<Omit<VendaCompleta, "intermediarias" | "parcelas" | "compradores">[]>(
+  const linhas = await db.select<Omit<VendaCompleta, "intermediarias" | "parcelas" | "compradores" | "anexos">[]>(
     `SELECT v.*, e.nome AS empreendimento, c1.nome AS comprador1, c2.nome AS comprador2
        FROM vendas v
        LEFT JOIN empreendimentos e ON e.id = v.empreendimento_id
@@ -280,13 +345,17 @@ export async function buscarVenda(id: number): Promise<VendaCompleta | null> {
   }
   const parcelas = await db.select<Parcela[]>(
     `SELECT * FROM parcelas WHERE venda_id = $1
-      ORDER BY vencimento, CASE tipo WHEN 'sinal' THEN 0 WHEN 'mensal' THEN 1 WHEN 'intermediaria' THEN 2 ELSE 3 END, numero`,
+      ORDER BY vencimento, CASE tipo WHEN 'sinal' THEN 0 WHEN 'mensal' THEN 1 WHEN 'intermediaria' THEN 2 WHEN 'chaves' THEN 3 ELSE 4 END, numero`,
     [id]
   );
-  return { ...linhas[0], compradores, intermediarias, parcelas };
+  const anexos = await listarAnexos(id);
+  return { ...linhas[0], compradores, intermediarias, parcelas, anexos };
 }
 
-/** Cria ou atualiza a venda e (re)gera as parcelas, mantendo o que já foi marcado como pago. */
+/**
+ * Cria ou atualiza a venda. As parcelas pagas ficam como estão (valor pago, forma, anexos);
+ * as em aberto são recalculadas pela ficha.
+ */
 export async function salvarVenda(f: FichaVenda, id?: number): Promise<number> {
   const db = await getDb();
   const empId = await acharOuCriarEmpreendimento(f.empreendimento, f.entrega);
@@ -297,6 +366,7 @@ export async function salvarVenda(f: FichaVenda, id?: number): Promise<number> {
     f.mensal, Math.round(f.diaPagamento), f.primeiraMensal, f.temCorretagem ? 1 : 0, f.pctCorretagem,
     f.indice, f.entrega, f.observacoes,
     f.dataVenda, f.bloco.trim(), f.andar.trim(), f.area || 0, Math.round(f.vagas || 0), f.banco.trim(), f.corretor.trim(),
+    f.chaves || 0, f.vagasCobertura, f.papel1 || "Comprador", f.papel2 || "Cônjuge",
   ];
   let vendaId = id;
   if (vendaId) {
@@ -304,52 +374,159 @@ export async function salvarVenda(f: FichaVenda, id?: number): Promise<number> {
       `UPDATE vendas SET empreendimento_id=$1, unidade=$2, comprador1_id=$3, comprador2_id=$4, valor=$5, pct_entrada=$6,
               sinal=$7, sinal_data=$8, qtd_mensais=$9, mensal=$10, dia_pagamento=$11, primeira_mensal=$12,
               tem_corretagem=$13, pct_corretagem=$14, indice=$15, entrega=$16, observacoes=$17,
-              data_venda=$18, bloco=$19, andar=$20, area=$21, vagas=$22, banco=$23, corretor=$24
-        WHERE id=$25`,
+              data_venda=$18, bloco=$19, andar=$20, area=$21, vagas=$22, banco=$23, corretor=$24,
+              chaves=$25, vagas_cobertura=$26, papel1=$27, papel2=$28
+        WHERE id=$29`,
       [...campos, vendaId]
     );
   } else {
     const r = await db.execute(
       `INSERT INTO vendas (empreendimento_id, unidade, comprador1_id, comprador2_id, valor, pct_entrada, sinal, sinal_data,
               qtd_mensais, mensal, dia_pagamento, primeira_mensal, tem_corretagem, pct_corretagem, indice, entrega, observacoes,
-              data_venda, bloco, andar, area, vagas, banco, corretor)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)`,
+              data_venda, bloco, andar, area, vagas, banco, corretor, chaves, vagas_cobertura, papel1, papel2)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28)`,
       campos
     );
     vendaId = Number(r.lastInsertId);
   }
 
-  // Guarda os pagamentos já feitos antes de regerar.
-  const antigas = await db.select<{ tipo: string; numero: number; pago_em: string | null }[]>(
-    `SELECT tipo, numero, pago_em FROM parcelas WHERE venda_id = $1 AND pago_em IS NOT NULL`,
-    [vendaId]
-  );
-  const pagos = new Map(antigas.map((p) => [`${p.tipo}:${p.numero}`, p.pago_em]));
-
   await db.execute(`DELETE FROM intermediarias WHERE venda_id = $1`, [vendaId]);
   for (const it of f.intermediarias.filter((i) => i.valor > 0 && i.data)) {
     await db.execute(`INSERT INTO intermediarias (venda_id, data, valor) VALUES ($1,$2,$3)`, [vendaId, it.data, it.valor]);
   }
-  await db.execute(`DELETE FROM parcelas WHERE venda_id = $1`, [vendaId]);
+
+  // Sincroniza as parcelas no lugar (mantém os ids, para os anexos continuarem ligados).
+  const existentes = await db.select<{ id: number; tipo: string; numero: number; pago_em: string | null }[]>(
+    `SELECT id, tipo, numero, pago_em FROM parcelas WHERE venda_id = $1`,
+    [vendaId]
+  );
+  const porChave = new Map(existentes.map((p) => [`${p.tipo}:${p.numero}`, p]));
+  const usadas = new Set<number>();
   for (const p of gerarParcelas(f)) {
-    await db.execute(
-      `INSERT INTO parcelas (venda_id, tipo, numero, total, vencimento, valor, pago_em) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-      [vendaId, p.tipo, p.numero, p.total, p.vencimento, p.valor, pagos.get(`${p.tipo}:${p.numero}`) ?? null]
-    );
+    const atual = porChave.get(`${p.tipo}:${p.numero}`);
+    if (atual) {
+      usadas.add(atual.id);
+      if (atual.pago_em) {
+        await db.execute(`UPDATE parcelas SET total = $1 WHERE id = $2`, [p.total, atual.id]);
+      } else {
+        await db.execute(`UPDATE parcelas SET total=$1, vencimento=$2, valor=$3, ajustada=0 WHERE id=$4`, [p.total, p.vencimento, p.valor, atual.id]);
+      }
+    } else {
+      await db.execute(
+        `INSERT INTO parcelas (venda_id, tipo, numero, total, vencimento, valor) VALUES ($1,$2,$3,$4,$5,$6)`,
+        [vendaId, p.tipo, p.numero, p.total, p.vencimento, p.valor]
+      );
+    }
+  }
+  // Parcelas que saíram do plano: as pagas ficam (histórico), as em aberto somem.
+  for (const p of existentes) {
+    if (!usadas.has(p.id) && !p.pago_em) await db.execute(`DELETE FROM parcelas WHERE id = $1`, [p.id]);
   }
   return vendaId;
 }
 
 export async function excluirVenda(id: number) {
   const db = await getDb();
+  for (const a of await listarAnexos(id)) await invoke("excluir_arquivo", { caminho: a.caminho }).catch(() => {});
+  await db.execute(`DELETE FROM anexos WHERE venda_id = $1`, [id]);
   await db.execute(`DELETE FROM parcelas WHERE venda_id = $1`, [id]);
   await db.execute(`DELETE FROM intermediarias WHERE venda_id = $1`, [id]);
   await db.execute(`DELETE FROM vendas WHERE id = $1`, [id]);
 }
 
-export async function marcarPagamento(parcelaId: number, pago: boolean) {
+// ---------- Pagamentos e recálculo ----------
+
+/** Parcelas em aberto da venda que podem ser recalculadas (não entra o financiamento). */
+/** Parcelas em aberto que absorvem a diferença: as do mesmo tipo (ex.: mensais); se não houver, todas. */
+async function abertasParaRecalculo(vendaId: number, exceto: number, tipo: string) {
   const db = await getDb();
-  await db.execute(`UPDATE parcelas SET pago_em = $1 WHERE id = $2`, [pago ? hojeISO() : null, parcelaId]);
+  const todas = await db.select<{ id: number; valor: number; tipo: string }[]>(
+    `SELECT id, valor, tipo FROM parcelas
+      WHERE venda_id = $1 AND id <> $2 AND pago_em IS NULL AND tipo <> 'financiamento'
+      ORDER BY vencimento, CASE tipo WHEN 'sinal' THEN 0 WHEN 'mensal' THEN 1 WHEN 'intermediaria' THEN 2 ELSE 3 END, numero`,
+    [vendaId, exceto]
+  );
+  const mesmas = todas.filter((p) => p.tipo === tipo);
+  return mesmas.length ? mesmas : todas;
+}
+
+/** Aplica os novos valores. Parcela que chega a zero fica quitada automaticamente. */
+async function aplicarRecalculo(novos: Map<number, number>, data: string, motivo: string, antes?: Map<number, number>) {
+  const db = await getDb();
+  for (const [pid, valor] of novos) {
+    if (antes && antes.get(pid) === valor) continue;
+    if (valor <= 0) {
+      await db.execute(
+        `UPDATE parcelas SET valor = 0, pago_em = $1, valor_pago = 0, forma = 'Antecipação', observacao = $2, ajustada = 1 WHERE id = $3`,
+        [data, motivo, pid]
+      );
+    } else {
+      await db.execute(`UPDATE parcelas SET valor = $1, ajustada = 1 WHERE id = $2`, [valor, pid]);
+    }
+  }
+}
+
+export interface Pagamento {
+  parcela: Parcela;
+  data: string;
+  valorPago: number;
+  forma: string;
+  observacao: string;
+  modo: ModoRecalculo;
+}
+
+export async function registrarPagamento(p: Pagamento) {
+  const db = await getDb();
+  await db.execute(
+    `UPDATE parcelas SET pago_em = $1, valor_pago = $2, forma = $3, observacao = $4 WHERE id = $5`,
+    [p.data, p.valorPago, p.forma, p.observacao.trim(), p.parcela.id]
+  );
+  const diferenca = p.valorPago - p.parcela.valor;
+  if (diferenca && p.modo !== "nenhum") {
+    const abertas = await abertasParaRecalculo(p.parcela.venda_id, p.parcela.id, p.parcela.tipo);
+    await aplicarRecalculo(redistribuir(abertas, diferenca, p.modo), p.data, `Quitada com o pagamento a mais de ${p.data}`, new Map(abertas.map((x) => [x.id, x.valor])));
+  }
+}
+
+export async function desfazerPagamento(parcelaId: number) {
+  const db = await getDb();
+  await db.execute(`UPDATE parcelas SET pago_em = NULL, valor_pago = NULL, forma = '', observacao = '' WHERE id = $1`, [parcelaId]);
+}
+
+/** Muda o valor de uma parcela em aberto e recalcula as outras para manter o total. */
+export async function ajustarParcela(parcela: Parcela, novoValor: number, novoVencimento: string, modo: ModoRecalculo) {
+  const db = await getDb();
+  await db.execute(`UPDATE parcelas SET valor = $1, vencimento = $2, ajustada = 1 WHERE id = $3`, [novoValor, novoVencimento, parcela.id]);
+  const diferenca = parcela.valor - novoValor; // positivo = esta ficou menor -> as outras aumentam
+  if (diferenca && modo !== "nenhum") {
+    const abertas = await abertasParaRecalculo(parcela.venda_id, parcela.id, parcela.tipo);
+    await aplicarRecalculo(redistribuir(abertas, -diferenca, modo), hojeISO(), "Quitada pelo ajuste de outra parcela", new Map(abertas.map((x) => [x.id, x.valor])));
+  }
+}
+
+// ---------- Anexos ----------
+
+export async function listarAnexos(vendaId?: number): Promise<Anexo[]> {
+  const db = await getDb();
+  return vendaId
+    ? db.select<Anexo[]>(`SELECT * FROM anexos WHERE venda_id = $1 ORDER BY criado_em DESC`, [vendaId])
+    : db.select<Anexo[]>(`SELECT * FROM anexos ORDER BY criado_em DESC`);
+}
+
+/** Copia o arquivo para Documentos/Sistema Barbosa/Anexos e registra na venda (e na parcela, se houver). */
+export async function anexar(vendaId: number, origem: string, categoria: string, pasta: string, parcelaId?: number) {
+  const arq = await invoke<{ caminho: string; nome: string; tamanho: number }>("anexar_arquivo", { origem, pasta });
+  const db = await getDb();
+  await db.execute(
+    `INSERT INTO anexos (venda_id, parcela_id, categoria, nome, caminho, tamanho) VALUES ($1,$2,$3,$4,$5,$6)`,
+    [vendaId, parcelaId ?? null, categoria, arq.nome, arq.caminho, arq.tamanho]
+  );
+}
+
+export async function excluirAnexo(a: Anexo) {
+  const db = await getDb();
+  await invoke("excluir_arquivo", { caminho: a.caminho }).catch(() => {});
+  await db.execute(`DELETE FROM anexos WHERE id = $1`, [a.id]);
 }
 
 export interface ParcelaComVenda extends Parcela {
@@ -373,7 +550,7 @@ export async function parcelasEmAberto(ate: string): Promise<ParcelaComVenda[]> 
 
 // ---------- Exportar / importar / backup ----------
 
-const TABELAS = ["empreendimentos", "clientes", "vendas", "intermediarias", "parcelas"] as const;
+const TABELAS = ["empreendimentos", "clientes", "vendas", "intermediarias", "parcelas", "anexos"] as const;
 
 export async function exportarTudo() {
   const db = await getDb();
@@ -400,18 +577,18 @@ export async function lancamentosCSV(): Promise<string> {
   const db = await getDb();
   const linhas = await db.select<Record<string, string | number | null>[]>(
     `SELECT e.nome AS empreendimento, v.unidade, c1.nome AS comprador1, c1.cpf AS cpf1, c2.nome AS comprador2, c2.cpf AS cpf2,
-            p.tipo, p.numero, p.total, p.vencimento, p.valor, p.pago_em
+            p.tipo, p.numero, p.total, p.vencimento, p.valor, COALESCE(p.valor_pago, '') AS valor_pago, p.pago_em
        FROM parcelas p JOIN vendas v ON v.id = p.venda_id
        LEFT JOIN empreendimentos e ON e.id = v.empreendimento_id
        LEFT JOIN clientes c1 ON c1.id = v.comprador1_id
        LEFT JOIN clientes c2 ON c2.id = v.comprador2_id
       ORDER BY e.nome, v.unidade, p.vencimento`
   );
-  const cab = ["Empreendimento", "Unidade", "Comprador 1", "CPF 1", "Comprador 2", "CPF 2", "Tipo", "Parcela", "Vencimento", "Valor (R$)", "Pago em"];
+  const cab = ["Empreendimento", "Unidade", "Comprador 1", "CPF 1", "Comprador 2", "CPF 2", "Tipo", "Parcela", "Vencimento", "Valor (R$)", "Valor pago (R$)", "Pago em"];
   const esc = (s: unknown) => `"${String(s ?? "").replace(/"/g, '""')}"`;
   const corpo = linhas.map((l) =>
     [l.empreendimento, l.unidade, l.comprador1, l.cpf1, l.comprador2, l.cpf2, l.tipo, `${l.numero}/${l.total}`, l.vencimento,
-      (Number(l.valor) / 100).toFixed(2).replace(".", ","), l.pago_em ?? ""].map(esc).join(";")
+      (Number(l.valor) / 100).toFixed(2).replace(".", ","), l.valor_pago === "" || l.valor_pago === null ? "" : (Number(l.valor_pago) / 100).toFixed(2).replace(".", ","), l.pago_em ?? ""].map(esc).join(";")
   );
   return "﻿" + [cab.map(esc).join(";"), ...corpo].join("\r\n");
 }

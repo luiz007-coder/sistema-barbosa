@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Navegar } from "../App";
-import { buscarVenda, Cliente, excluirVenda, marcarPagamento, Parcela, VendaCompleta } from "../lib/db";
-import { brl, brlCurto, data, hojeISO, mes, pct } from "../lib/format";
+import { buscarVenda, Cliente, desfazerPagamento, excluirVenda, Parcela, VendaCompleta } from "../lib/db";
+import { apto, brl, brlCurto, data, hojeISO, mes, pct } from "../lib/format";
 import { nomeParcela, resumir } from "../lib/plano";
 import { useSettings } from "../lib/settings";
 import { Icone, mensagemErro, useFeedback } from "../components/ui";
 import { FalhaCarregar } from "../components/telas";
 import { useComprovante } from "../components/comprovante";
 import { Modal } from "../components/ui";
+import { ListaAnexos, ModalAjuste, ModalAnexar, ModalPagamento } from "../components/pagamento";
 
 type Aba = "proximas" | "pagas" | "todas";
 
@@ -17,6 +18,9 @@ export default function Contrato({ navegar, id }: { navegar: Navegar; id: number
   const [v, setV] = useState<VendaCompleta | null | undefined>(undefined);
   const [aba, setAba] = useState<Aba>("proximas");
   const [documentos, setDocumentos] = useState(false);
+  const [pagar, setPagar] = useState<Parcela | null>(null);
+  const [ajustar, setAjustar] = useState<Parcela | null>(null);
+  const [anexarAberto, setAnexarAberto] = useState(false);
   const { gerar, gerando } = useComprovante();
   const comp = () => import("../lib/comprovantes");
 
@@ -39,12 +43,13 @@ export default function Contrato({ navegar, id }: { navegar: Navegar; id: number
   const r = resumir({
     valor: v.valor, pctEntrada: v.pct_entrada, sinal: v.sinal, sinalData: v.sinal_data, qtdMensais: v.qtd_mensais,
     mensal: v.mensal, diaPagamento: v.dia_pagamento, primeiraMensal: v.primeira_mensal,
-    intermediarias: v.intermediarias, temCorretagem: !!v.tem_corretagem, pctCorretagem: v.pct_corretagem, entrega: v.entrega,
+    intermediarias: v.intermediarias, chaves: v.chaves, temCorretagem: !!v.tem_corretagem, pctCorretagem: v.pct_corretagem, entrega: v.entrega,
   });
   const entradaParcelas = v.parcelas.filter((p) => p.tipo !== "financiamento");
   const financiamento = v.parcelas.find((p) => p.tipo === "financiamento");
-  const pago = entradaParcelas.filter((p) => p.pago_em).reduce((a, p) => a + p.valor, 0);
-  const plano = entradaParcelas.reduce((a, p) => a + p.valor, 0);
+  const efetivo = (p: Parcela) => (p.pago_em ? (p.valor_pago ?? p.valor) : p.valor);
+  const pago = entradaParcelas.filter((p) => p.pago_em).reduce((a, p) => a + efetivo(p), 0);
+  const plano = entradaParcelas.reduce((a, p) => a + efetivo(p), 0);
   const pctPago = plano ? Math.round((pago / plano) * 100) : 0;
   const hoje = hojeISO();
   const mesAtual = hoje.slice(0, 7);
@@ -56,19 +61,22 @@ export default function Contrato({ navegar, id }: { navegar: Navegar; id: number
 
   const compradores = [v.comprador1, v.comprador2].filter(Boolean).join(" e ");
 
-  async function alternarPago(p: Parcela) {
-    if (p.pago_em) {
-      const ok = await confirmar({ titulo: "Desfazer pagamento?", texto: `${nomeParcela(p.tipo, p.numero, p.total)} volta a ficar em aberto.`, confirmar: "Desfazer" });
-      if (!ok) return;
-    }
+  async function desfazer(p: Parcela) {
+    const ok = await confirmar({
+      titulo: "Desfazer pagamento?",
+      texto: `${nomeParcela(p.tipo, p.numero, p.total)} volta a ficar em aberto. Se esse pagamento recalculou outras parcelas, elas continuam com os valores novos: ajuste com "Editar" se precisar.`,
+      confirmar: "Desfazer",
+    });
+    if (!ok) return;
     try {
-      await marcarPagamento(p.id, !p.pago_em);
-      avisar(p.pago_em ? "Pagamento desfeito" : "Marcado como pago");
+      await desfazerPagamento(p.id);
+      avisar("Pagamento desfeito");
       carregar();
     } catch (e) {
       avisar(mensagemErro(e), true);
     }
   }
+  const anexosDa = (pid: number) => v.anexos.filter((a) => a.parcela_id === pid).length;
 
   async function excluir() {
     if (cfg.confirmarExcluir) {
@@ -90,12 +98,13 @@ export default function Contrato({ navegar, id }: { navegar: Navegar; id: number
       <button className="voltar nao-imprimir" onClick={() => navegar({ pagina: "vendas" })}>← Vendas</button>
       <div className="cabecalho" style={{ marginTop: -12 }}>
         <div>
-          <p className="mudo" style={{ margin: 0 }}>{[v.empreendimento || "Sem empreendimento", v.bloco].filter(Boolean).join(" · ")}</p>
-          <h1 className="titulo" style={{ marginTop: 4 }}>{v.unidade}</h1>
+          <p className="mudo" style={{ margin: 0 }}>{v.empreendimento || "Sem empreendimento"}</p>
+          <h1 className="titulo" style={{ marginTop: 4 }}>{apto(v.unidade)}</h1>
           <p style={{ margin: "8px 0 0", color: "var(--texto2)" }}>{compradores || "Compradores não informados"}</p>
         </div>
         <div className="linha nao-imprimir">
           <button className="btn" onClick={() => navegar({ pagina: "nova", id: v.id })}><Icone nome="editar" tamanho={18} /> Editar ficha</button>
+          <button className="btn" onClick={() => setAnexarAberto(true)}><Icone nome="clipe" tamanho={18} /> Anexar</button>
           <button className="btn btn-primario" onClick={() => setDocumentos(true)}>Comprovantes em PDF</button>
         </div>
       </div>
@@ -118,7 +127,7 @@ export default function Contrato({ navegar, id }: { navegar: Navegar; id: number
         <div className="linha" style={{ gap: 28 }}>
           <div><p className="mudo pequeno" style={{ margin: 0 }}>Falta da entrada</p><p className="num" style={{ margin: "4px 0 0", fontWeight: 600 }}>{brl(plano - pago)}</p></div>
           <div><p className="mudo pequeno" style={{ margin: 0 }}>Correção do saldo</p><p style={{ margin: "4px 0 0", fontWeight: 600 }}>{v.indice}</p></div>
-          <div><p className="mudo pequeno" style={{ margin: 0 }}>Entrega das chaves</p><p style={{ margin: "4px 0 0", fontWeight: 600, color: "var(--ambar)" }}>{mes(v.entrega)}</p></div>
+          <div><p className="mudo pequeno" style={{ margin: 0 }}>Previsão de entrega</p><p style={{ margin: "4px 0 0", fontWeight: 600, color: "var(--ambar)" }}>{mes(v.entrega)}</p></div>
         </div>
       </section>
 
@@ -136,7 +145,7 @@ export default function Contrato({ navegar, id }: { navegar: Navegar; id: number
         <h2 className="secao">Compradores</h2>
         {v.compradores.some(Boolean) ? (
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))", gap: 16 }}>
-            {v.compradores.map((c, i) => c && <FichaComprador key={c.id} c={c} titulo={i === 0 ? "Comprador" : "Cônjuge"} />)}
+            {v.compradores.map((c, i) => c && <FichaComprador key={c.id} c={c} titulo={(i === 0 ? v.papel1 : v.papel2) || (i === 0 ? "Comprador" : "Cônjuge")} />)}
           </div>
         ) : (
           <div className="vazio">Nenhum comprador informado. Use <b>Editar ficha</b>.</div>
@@ -146,15 +155,16 @@ export default function Contrato({ navegar, id }: { navegar: Navegar; id: number
       <section style={{ display: "flex", flexDirection: "column", gap: 14 }}>
         <h2 className="secao">Unidade e negociação</h2>
         <dl className="ficha-dados" style={{ margin: 0 }}>
-          <Dado rotulo="Unidade" valor={v.unidade} />
-          <Dado rotulo="Torre / bloco" valor={v.bloco} />
+          <Dado rotulo="Número apto." valor={v.unidade} />
           <Dado rotulo="Andar" valor={v.andar} />
           <Dado rotulo="Área privativa" valor={v.area ? `${String(v.area).replace(".", ",")} m²` : ""} />
-          <Dado rotulo="Vagas" valor={v.vagas ? String(v.vagas) : ""} />
+          <Dado rotulo="Vagas de garagem" valor={v.vagas ? `${v.vagas} · ${v.vagas_cobertura === "descoberta" ? "sem cobertura" : "com cobertura"}` : ""} />
           <Dado rotulo="Data da venda" valor={v.data_venda ? data(v.data_venda) : ""} />
           <Dado rotulo="Banco do financiamento" valor={v.banco} />
           <Dado rotulo="Corretor" valor={v.corretor} />
           <Dado rotulo="Mensais" valor={v.qtd_mensais ? `${v.qtd_mensais}× ${brl(v.mensal)} · todo dia ${v.dia_pagamento}` : ""} />
+          <Dado rotulo="Parcela das chaves" valor={v.chaves ? brl(v.chaves) : ""} />
+          <Dado rotulo="Previsão de entrega das chaves" valor={v.entrega ? mes(v.entrega) : ""} />
         </dl>
       </section>
 
@@ -177,7 +187,9 @@ export default function Contrato({ navegar, id }: { navegar: Navegar; id: number
               const doMes = !p.pago_em && !fin && p.vencimento.startsWith(mesAtual) && !atrasada;
               const tag = fin
                 ? { c: "tag-entrega", t: "Na entrega" }
-                : p.pago_em
+                : p.pago_em && p.forma === "Antecipação"
+                  ? { c: "tag-pago", t: "Quitada (antecipação)" }
+                  : p.pago_em
                   ? { c: "tag-pago", t: `Pago em ${data(p.pago_em)}` }
                   : atrasada
                     ? { c: "tag-atrasada", t: "Atrasada" }
@@ -187,18 +199,29 @@ export default function Contrato({ navegar, id }: { navegar: Navegar; id: number
               return (
                 <div key={p.id} className="lin" style={{ gridTemplateColumns: "110px minmax(0,1fr) auto auto auto" }}>
                   <span className="mudo num">{fin ? mes(p.vencimento) : data(p.vencimento)}</span>
-                  <span>{nomeParcela(p.tipo, p.numero, p.total)}</span>
-                  <span className="num direita" style={{ fontWeight: 500 }}>{brl(p.valor)}</span>
+                  <span>
+                    {nomeParcela(p.tipo, p.numero, p.total)}
+                    {p.ajustada ? <span className="chip ambar" style={{ marginLeft: 8 }}>ajustada</span> : null}
+                    {anexosDa(p.id) ? <span className="chip" style={{ marginLeft: 8 }} title="Comprovantes anexados"><Icone nome="clipe" tamanho={12} /> {anexosDa(p.id)}</span> : null}
+                    {p.pago_em && p.forma && p.forma !== "Antecipação" ? <span className="mudo pequeno"> · {p.forma}</span> : null}
+                  </span>
+                  <span className="num direita" style={{ fontWeight: 500 }}>
+                    {brl(efetivo(p))}
+                    {p.pago_em && p.valor_pago !== null && p.valor_pago !== p.valor && p.forma !== "Antecipação" ? <span className="mudo pequeno" style={{ display: "block", fontWeight: 400 }}>previsto {brl(p.valor)}</span> : null}
+                  </span>
                   <span className={`tag ${tag.c}`}>{tag.t}</span>
-                  <span className="nao-imprimir" style={{ minWidth: 150, textAlign: "right" }}>
+                  <span className="nao-imprimir" style={{ minWidth: 200, textAlign: "right" }}>
                     {!fin && p.pago_em && (
                       <span className="linha" style={{ justifyContent: "flex-end", flexWrap: "nowrap", gap: 12 }}>
-                        <button className="btn" style={{ minHeight: 38 }} disabled={gerando} onClick={() => gerar(async (em) => (await comp()).recibo(v!, p, em))}>Recibo</button>
-                        <button className="btn-link" onClick={() => alternarPago(p)}>Desfazer</button>
+                        {p.forma !== "Antecipação" && <button className="btn" style={{ minHeight: 38 }} disabled={gerando} onClick={() => gerar(async (em) => (await comp()).recibo(v!, p, em))}>Recibo</button>}
+                        <button className="btn-link" onClick={() => desfazer(p)}>Desfazer</button>
                       </span>
                     )}
                     {!fin && !p.pago_em && (
-                      <button className="btn" style={{ minHeight: 38 }} onClick={() => alternarPago(p)}>Marcar como pago</button>
+                      <span className="linha" style={{ justifyContent: "flex-end", flexWrap: "nowrap", gap: 12 }}>
+                        <button className="btn-link" onClick={() => setAjustar(p)}>Editar</button>
+                        <button className="btn btn-primario" style={{ minHeight: 38 }} onClick={() => setPagar(p)}>Marcar como pago</button>
+                      </span>
                     )}
                   </span>
                 </div>
@@ -213,6 +236,15 @@ export default function Contrato({ navegar, id }: { navegar: Navegar; id: number
             O saldo de {brl(financiamento.valor)} é financiado na entrega
             {v.indice !== "Sem correção" ? ` e corrigido pelo ${v.indice} até lá` : ""}.
           </p>
+        )}
+        <div className="cabecalho" style={{ alignItems: "center", marginTop: 12 }}>
+          <h2 className="secao">Anexos</h2>
+          <button className="btn nao-imprimir" onClick={() => setAnexarAberto(true)}><Icone nome="clipe" tamanho={18} /> Anexar arquivo</button>
+        </div>
+        {v.anexos.length ? (
+          <ListaAnexos anexos={v.anexos} parcelas={v.parcelas} aoMudar={carregar} />
+        ) : (
+          <div className="vazio" style={{ padding: 22 }}>Nenhum arquivo anexado. Se quiser, guarde aqui o contrato assinado, documentos e comprovantes.</div>
         )}
         {v.observacoes && (
           <div className="cartao">
@@ -246,8 +278,12 @@ export default function Contrato({ navegar, id }: { navegar: Navegar; id: number
         </Modal>
       )}
 
+      {pagar && <ModalPagamento venda={v} parcela={pagar} fechar={() => setPagar(null)} aoSalvar={carregar} />}
+      {ajustar && <ModalAjuste venda={v} parcela={ajustar} fechar={() => setAjustar(null)} aoSalvar={carregar} />}
+      {anexarAberto && <ModalAnexar venda={v} fechar={() => setAnexarAberto(false)} aoSalvar={carregar} />}
+
       <div className="perigo-box nao-imprimir">
-        <span><b style={{ color: "var(--vermelho)" }}>Excluir venda</b><br /><span className="mudo pequeno">Apaga a ficha e todos os pagamentos.</span></span>
+        <span><b style={{ color: "var(--vermelho)" }}>Excluir venda</b><br /><span className="mudo pequeno">Apaga a ficha, os pagamentos e os anexos.</span></span>
         <button className="btn btn-perigo" onClick={excluir}><Icone nome="lixo" tamanho={18} /> Excluir…</button>
       </div>
     </div>

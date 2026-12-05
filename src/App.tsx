@@ -13,13 +13,16 @@ import Contrato from "./pages/Contrato";
 import Clientes from "./pages/Clientes";
 import Empreendimentos from "./pages/Empreendimentos";
 import Configuracoes from "./pages/Configuracoes";
+import Pastas from "./pages/Pastas";
+import { BuscaGlobal } from "./components/busca";
 import changelog from "../CHANGELOG.md?raw";
 
-export type Pagina = "inicio" | "nova" | "vendas" | "contrato" | "clientes" | "empreendimentos" | "config";
+export type Pagina = "inicio" | "nova" | "vendas" | "contrato" | "clientes" | "empreendimentos" | "pastas" | "config";
 export interface Rota {
   pagina: Pagina;
   id?: number;
   secao?: string;
+  caminho?: string[];
 }
 export type Navegar = (r: Rota) => void;
 
@@ -112,6 +115,41 @@ export default function App() {
     })();
   }, [pronto]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Ctrl+K abre a busca de qualquer tela.
+  const [busca, setBusca] = useState(false);
+  useEffect(() => {
+    const fn = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setBusca((b) => !b);
+      }
+    };
+    window.addEventListener("keydown", fn);
+    return () => window.removeEventListener("keydown", fn);
+  }, []);
+
+  // Com o app aberto (ou perto do relógio) por muito tempo: avisos e backup continuam rodando.
+  const cfgAtual = useRef(cfg);
+  cfgAtual.current = cfg;
+  useEffect(() => {
+    if (!pronto) return;
+    const t = setInterval(async () => {
+      const c = cfgAtual.current;
+      try {
+        const quando = await backupAutomaticoSePreciso(c);
+        if (quando) setVarios({ ultimoBackup: quando });
+      } catch {
+        /* tenta de novo na próxima rodada */
+      }
+      try {
+        if (await avisarVencimentos(c)) setVarios({ ultimoAviso: new Date().toISOString().slice(0, 10) });
+      } catch {
+        /* opcional */
+      }
+    }, 60 * 60 * 1000);
+    return () => clearInterval(t);
+  }, [pronto]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Bloqueio por tempo parado.
   useEffect(() => {
     if (!cfg.senhaAtiva || !cfg.senhaHash || !cfg.bloqueioMinutos) return;
@@ -173,9 +211,11 @@ export default function App() {
       case "contrato":
         return rota.id ? <Contrato navegar={navegar} id={rota.id} /> : <Vendas navegar={navegar} />;
       case "clientes":
-        return <Clientes />;
+        return <Clientes navegar={navegar} />;
       case "empreendimentos":
-        return <Empreendimentos />;
+        return <Empreendimentos navegar={navegar} />;
+      case "pastas":
+        return <Pastas navegar={navegar} caminho={rota.caminho ?? []} />;
       case "config":
         return <Configuracoes secaoInicial={rota.secao} abrirNovidades={() => setNovidades(true)} verificarAtualizacao={verificarAtualizacao} />;
     }
@@ -198,6 +238,11 @@ export default function App() {
           <div className="marca-icone" aria-hidden="true">B</div>
           <span className="marca-nome">Sistema Barbosa</span>
         </div>
+        <button className="busca-menu" onClick={() => setBusca(true)}>
+          <Icone nome="busca" tamanho={17} />
+          Buscar…
+          <span className="tecla">Ctrl K</span>
+        </button>
         <button className={rota.pagina === "nova" && !rota.id ? "nav-nova ativo" : "nav-nova"} onClick={() => navegar({ pagina: "nova" })}>
           <span className="mais" aria-hidden="true"><Icone nome="mais" tamanho={14} traco={3} /></span>
           Nova venda
@@ -206,6 +251,7 @@ export default function App() {
         {item("vendas", "Vendas", "vendas")}
         {item("clientes", "Clientes", "clientes")}
         {item("empreendimentos", "Empreendimentos", "predio")}
+        {item("pastas", "Pastas", "pasta")}
         <div style={{ flexGrow: 1 }} />
         <button className={rota.pagina === "config" ? "perfil ativo" : "perfil"} onClick={() => navegar({ pagina: "config" })}>
           <span className="avatar" aria-hidden="true">{(cfg.apelido || cfg.nome || "B").trim()[0]?.toUpperCase()}</span>
@@ -219,6 +265,8 @@ export default function App() {
       </nav>
 
       <main className="conteudo">{pagina}</main>
+
+      <BuscaGlobal aberta={busca} fechar={() => setBusca(false)} navegar={navegar} />
 
       {novidades && (
         <Modal titulo="O que há de novo" aoFechar={() => setNovidades(false)}>

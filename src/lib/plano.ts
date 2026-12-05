@@ -16,12 +16,13 @@ export interface PlanoVenda {
   diaPagamento: number;
   primeiraMensal: string; // 'AAAA-MM'
   intermediarias: Intermediaria[];
+  chaves: number; // parcela paga na entrega das chaves (direto à construtora)
   temCorretagem: boolean;
   pctCorretagem: number;
   entrega: string; // 'AAAA-MM'
 }
 
-export type TipoParcela = "sinal" | "mensal" | "intermediaria" | "financiamento";
+export type TipoParcela = "sinal" | "mensal" | "intermediaria" | "chaves" | "financiamento";
 
 export interface ParcelaGerada {
   tipo: TipoParcela;
@@ -36,6 +37,7 @@ export interface Resumo {
   financiamento: number;
   totalMensais: number;
   totalIntermediarias: number;
+  chaves: number;
   plano: number;
   diferenca: number; // plano - entrada (positivo = sobra)
   corretagem: number;
@@ -49,20 +51,22 @@ export function resumir(p: PlanoVenda): Resumo {
   const financiamento = p.valor - entrada;
   const qtd = Math.max(0, Math.round(p.qtdMensais));
   const totalIntermediarias = p.intermediarias.reduce((a, i) => a + (i.valor || 0), 0);
+  const chaves = Math.max(0, p.chaves || 0);
   let totalMensais = qtd * p.mensal;
   // Diferença de poucos centavos (menos de 1 centavo por mensal) é arredondamento:
   // a última mensal absorve, e o plano fecha certinho com a entrada.
-  const bruta = p.sinal + totalMensais + totalIntermediarias - entrada;
+  const bruta = p.sinal + totalMensais + totalIntermediarias + chaves - entrada;
   const ajusteUltimaMensal = bruta !== 0 && qtd > 0 && p.mensal > 0 && Math.abs(bruta) <= qtd ? -bruta : 0;
   totalMensais += ajusteUltimaMensal;
-  const plano = p.sinal + totalMensais + totalIntermediarias;
+  const plano = p.sinal + totalMensais + totalIntermediarias + chaves;
   const corretagem = p.temCorretagem ? Math.round((p.valor * (p.pctCorretagem || 0)) / 100) : 0;
-  const mensalSugerida = qtd > 0 ? Math.floor((entrada - p.sinal - totalIntermediarias) / qtd) : 0;
+  const mensalSugerida = qtd > 0 ? Math.floor((entrada - p.sinal - totalIntermediarias - chaves) / qtd) : 0;
   return {
     entrada,
     financiamento,
     totalMensais,
     totalIntermediarias,
+    chaves,
     plano,
     diferenca: plano - entrada,
     corretagem,
@@ -113,10 +117,15 @@ export function gerarParcelas(p: PlanoVenda): ParcelaGerada[] {
         valor: it.valor,
       });
     });
-  if (r.financiamento > 0 && /^\d{4}-\d{2}/.test(p.entrega)) {
-    out.push({ tipo: "financiamento", numero: 1, total: 1, vencimento: p.entrega.slice(0, 7) + "-01", valor: r.financiamento });
+  if (r.chaves > 0 && /^\d{4}-\d{2}/.test(p.entrega)) {
+    const [a, m] = p.entrega.split("-").map(Number);
+    out.push({ tipo: "chaves", numero: 1, total: 1, vencimento: vencimentoNoMes(a, m, p.diaPagamento), valor: r.chaves });
   }
-  const ordem: Record<TipoParcela, number> = { sinal: 0, mensal: 1, intermediaria: 2, financiamento: 3 };
+  if (r.financiamento > 0 && /^\d{4}-\d{2}/.test(p.entrega)) {
+    const [a, m] = p.entrega.split("-").map(Number);
+    out.push({ tipo: "financiamento", numero: 1, total: 1, vencimento: vencimentoNoMes(a, m, p.diaPagamento), valor: r.financiamento });
+  }
+  const ordem: Record<TipoParcela, number> = { sinal: 0, mensal: 1, intermediaria: 2, chaves: 3, financiamento: 4 };
   return out.sort((a, b) => a.vencimento.localeCompare(b.vencimento) || ordem[a.tipo] - ordem[b.tipo]);
 }
 
@@ -128,6 +137,8 @@ export function nomeParcela(tipo: TipoParcela, numero: number, total: number): s
       return `Mensal ${numero} de ${total}`;
     case "intermediaria":
       return `Intermediária ${numero} de ${total}`;
+    case "chaves":
+      return "Parcela das chaves";
     case "financiamento":
       return "Financiamento (entrega das chaves)";
   }
@@ -136,4 +147,55 @@ export function nomeParcela(tipo: TipoParcela, numero: number, total: number): s
 function hoje(): string {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+// ---------- Recálculo quando alguém paga a mais/menos ou muda o valor de uma parcela ----------
+
+export type ModoRecalculo = "proximas" | "ultimas" | "nenhum";
+
+export const MODOS_RECALCULO: { valor: ModoRecalculo; titulo: string; desc: string }[] = [
+  { valor: "proximas", titulo: "Dividir entre as próximas parcelas", desc: "A diferença é dividida por igual entre as parcelas em aberto do mesmo tipo (ex.: as mensais)." },
+  { valor: "ultimas", titulo: "Abater das últimas parcelas", desc: "Quem pagou a mais quita as últimas parcelas primeiro, de trás pra frente." },
+  { valor: "nenhum", titulo: "Não recalcular", desc: "As outras parcelas continuam com o mesmo valor." },
+];
+
+/**
+ * Espalha `diferenca` (centavos) nas parcelas em aberto. Positivo = pagou a mais (as outras diminuem);
+ * negativo = pagou a menos (as outras aumentam). Devolve o novo valor de cada parcela alterada.
+ * Nenhuma parcela fica negativa; as que chegam a zero ficam quitadas.
+ */
+export function redistribuir(abertas: { id: number; valor: number }[], diferenca: number, modo: ModoRecalculo): Map<number, number> {
+  const novos = new Map<number, number>();
+  if (!abertas.length || !diferenca || modo === "nenhum") return novos;
+  if (modo === "ultimas") {
+    if (diferenca < 0) {
+      const ult = abertas[abertas.length - 1];
+      novos.set(ult.id, ult.valor - diferenca);
+      return novos;
+    }
+    let resta = diferenca;
+    for (let i = abertas.length - 1; i >= 0 && resta > 0; i--) {
+      const tira = Math.min(abertas[i].valor, resta);
+      novos.set(abertas[i].id, abertas[i].valor - tira);
+      resta -= tira;
+    }
+    return novos;
+  }
+  // "proximas": cada parcela em aberto recebe a mesma parte da diferença.
+  // Se uma parcela não aguenta a sua parte, ela zera e o resto se divide nas demais.
+  let fila = abertas.slice();
+  let resta = diferenca;
+  while (fila.length && resta) {
+    const parte = Math.trunc(resta / fila.length);
+    const zeram = resta > 0 ? fila.filter((p) => p.valor <= parte) : [];
+    if (zeram.length) {
+      zeram.forEach((p) => { novos.set(p.id, 0); resta -= p.valor; });
+      fila = fila.filter((p) => !zeram.includes(p));
+      continue;
+    }
+    const sobra = resta - parte * fila.length; // centavos que não dividem certo
+    fila.forEach((p, i) => novos.set(p.id, p.valor - parte - (i === fila.length - 1 ? sobra : 0)));
+    break;
+  }
+  return novos;
 }

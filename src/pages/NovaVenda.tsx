@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import type { Navegar } from "../App";
-import { buscarVenda, Cliente, clienteVazio, DadosCliente, Empreendimento, FichaVenda, listarClientes, listarEmpreendimentos, salvarVenda } from "../lib/db";
+import { buscarVenda, Cliente, clienteVazio, DadosCliente, Empreendimento, FichaVenda, listarClientes, listarEmpreendimentos, PAPEIS, salvarVenda } from "../lib/db";
 import { buscarCEP, cpfValido, ESTADOS_CIVIS, mascaraCEP, mascaraCPF, mascaraTelefone, UFS } from "../lib/documentos";
-import { brl, hojeISO, lerNumero, mes, pct } from "../lib/format";
+import { apto, brl, hojeISO, lerNumero, mes, pct } from "../lib/format";
 import { resumir, somarMeses } from "../lib/plano";
-import { CampoDinheiro, Icone, mensagemErro, Segmentado, useFeedback } from "../components/ui";
+import { Autocomplete, CampoDinheiro, Icone, mensagemErro, Segmentado, useFeedback } from "../components/ui";
 import { useComprovante } from "../components/comprovante";
 
 const proximoMes = () => {
@@ -19,11 +19,14 @@ const fichaVazia = (): FichaVenda => ({
   andar: "",
   area: 0,
   vagas: 0,
+  vagasCobertura: "coberta",
   dataVenda: hojeISO(),
   banco: "",
   corretor: "",
   comprador1: { ...clienteVazio(), estado_civil: "Casado(a)" },
   comprador2: { ...clienteVazio(), estado_civil: "Casado(a)" },
+  papel1: "Comprador",
+  papel2: "Cônjuge",
   valor: 0,
   pctEntrada: 20,
   sinal: 0,
@@ -33,6 +36,7 @@ const fichaVazia = (): FichaVenda => ({
   diaPagamento: 10,
   primeiraMensal: proximoMes(),
   intermediarias: [],
+  chaves: 0,
   temCorretagem: true,
   pctCorretagem: 4,
   indice: "INCC",
@@ -90,11 +94,14 @@ export default function NovaVenda({ navegar, id }: { navegar: Navegar; id?: numb
         andar: v.andar ?? "",
         area: v.area ?? 0,
         vagas: v.vagas ?? 0,
+        vagasCobertura: v.vagas_cobertura || "coberta",
         dataVenda: v.data_venda ?? "",
         banco: v.banco ?? "",
         corretor: v.corretor ?? "",
         comprador1: paraFicha(c1),
         comprador2: paraFicha(c2),
+        papel1: v.papel1 || "Comprador",
+        papel2: v.papel2 || "Cônjuge",
         valor: v.valor,
         pctEntrada: v.pct_entrada,
         sinal: v.sinal,
@@ -104,6 +111,7 @@ export default function NovaVenda({ navegar, id }: { navegar: Navegar; id?: numb
         diaPagamento: v.dia_pagamento,
         primeiraMensal: v.primeira_mensal,
         intermediarias: v.intermediarias.map((i) => ({ data: i.data.slice(0, 7), valor: i.valor })),
+        chaves: v.chaves ?? 0,
         temCorretagem: !!v.tem_corretagem,
         pctCorretagem: v.pct_corretagem,
         indice: v.indice,
@@ -124,7 +132,7 @@ export default function NovaVenda({ navegar, id }: { navegar: Navegar; id?: numb
 
   async function salvar() {
     const e: Record<string, string> = {};
-    if (!f.unidade.trim()) e.unidade = "Informe a unidade (ex.: Apto 23).";
+    if (!f.unidade.trim()) e.unidade = "Informe o número do apto.";
     if (f.valor <= 0) e.valor = "Informe o valor do imóvel.";
     if (f.qtdMensais > 0 && f.mensal > 0 && !f.primeiraMensal) e.primeiraMensal = "Informe o mês da 1ª mensal.";
     if (f.diaPagamento < 1 || f.diaPagamento > 31) e.dia = "Dia entre 1 e 31.";
@@ -157,14 +165,17 @@ export default function NovaVenda({ navegar, id }: { navegar: Navegar; id?: numb
 
   return (
     <div className="pagina larga">
-      {id && <button className="voltar" onClick={() => navegar({ pagina: "contrato", id })}>← Voltar ao contrato</button>}
+      {id && <button className="voltar" onClick={() => navegar({ pagina: "contrato", id })}>← Voltar à venda</button>}
       <div>
         <h1 className="titulo">{id ? "Editar venda" : "Nova venda"}</h1>
         <p className="subtitulo">Preencha a ficha. Os valores ao lado são calculados na hora.</p>
       </div>
-
-      <datalist id="lista-empreendimentos">{emps.map((e) => <option key={e.id} value={e.nome} />)}</datalist>
-      <datalist id="lista-clientes">{clientes.map((c) => <option key={c.id} value={c.nome} />)}</datalist>
+      {id && (
+        <div className="aviso" style={{ padding: "10px 14px" }}>
+          <Icone nome="alerta" tamanho={20} />
+          <span className="pequeno">As parcelas já pagas ficam como estão. As parcelas em aberto são recalculadas com os valores desta ficha (ajustes feitos à mão nelas são refeitos).</span>
+        </div>
+      )}
 
       <div style={{ display: "flex", flexWrap: "wrap", gap: 32, alignItems: "flex-start" }}>
         <form
@@ -180,16 +191,19 @@ export default function NovaVenda({ navegar, id }: { navegar: Navegar; id?: numb
             <div className="grade">
               <label className="campo inteiro">
                 Nome do empreendimento
-                <input list="lista-empreendimentos" value={f.empreendimento} onChange={(e) => escolherEmpreendimento(e.target.value)} placeholder="Ex.: Residencial Jardim das Flores" />
+                <Autocomplete
+                  valor={f.empreendimento}
+                  aoMudar={escolherEmpreendimento}
+                  aoEscolher={(o) => escolherEmpreendimento(o.titulo)}
+                  opcoes={emps.map((e) => ({ id: e.id, titulo: e.nome, sub: [e.construtora, e.cidade, e.entrega && `entrega ${mes(e.entrega)}`].filter(Boolean).join(" · ") }))}
+                  placeholder="Ex.: Residencial Jardim das Flores"
+                  rotuloNovo="Novo empreendimento"
+                />
               </label>
               <label className="campo">
-                Unidade
-                <input value={f.unidade} onChange={(e) => set("unidade", e.target.value)} placeholder="Ex.: Apto 23" aria-invalid={!!erros.unidade} />
+                Número apto.
+                <input value={f.unidade} onChange={(e) => set("unidade", e.target.value)} placeholder="Ex.: 23" aria-invalid={!!erros.unidade} />
                 {erros.unidade && <span className="erro">{erros.unidade}</span>}
-              </label>
-              <label className="campo">
-                Torre / bloco
-                <input value={f.bloco} onChange={(e) => set("bloco", e.target.value)} placeholder="Opcional" />
               </label>
               <label className="campo">
                 Andar
@@ -200,16 +214,25 @@ export default function NovaVenda({ navegar, id }: { navegar: Navegar; id?: numb
                 <CampoNumero valor={f.area} aoMudar={(v) => set("area", v)} />
               </label>
               <label className="campo">
-                Vagas de garagem
-                <CampoNumero valor={f.vagas} aoMudar={(v) => set("vagas", Math.round(v))} />
-              </label>
-              <label className="campo">
-                Entrega das chaves
-                <input type="month" value={f.entrega} onChange={(e) => set("entrega", e.target.value)} />
-              </label>
-              <label className="campo">
                 Data da venda
                 <input type="date" value={f.dataVenda} onChange={(e) => set("dataVenda", e.target.value)} />
+              </label>
+              <div className="campo" style={{ gridColumn: "1 / -1" }}>
+                Vagas de garagem
+                <div className="vaga-campo">
+                  <CampoNumero aria-label="Quantidade de vagas" style={{ width: 58, flexShrink: 0 }} valor={f.vagas} aoMudar={(v) => set("vagas", Math.round(v))} />
+                  <Segmentado
+                    rotulo="Cobertura da vaga"
+                    valor={f.vagasCobertura === "descoberta" ? "descoberta" : "coberta"}
+                    opcoes={[{ valor: "coberta", rotulo: "Com cobertura" }, { valor: "descoberta", rotulo: "Sem cobertura" }]}
+                    aoMudar={(v) => set("vagasCobertura", v)}
+                  />
+                </div>
+              </div>
+              <label className="campo">
+                Previsão de entrega das chaves
+                <input type="month" value={f.entrega} onChange={(e) => set("entrega", e.target.value)} />
+                <span className="pequeno mudo" style={{ fontWeight: 400 }}>É uma previsão: dá pra mudar depois.</span>
               </label>
             </div>
           </section>
@@ -217,8 +240,8 @@ export default function NovaVenda({ navegar, id }: { navegar: Navegar; id?: numb
           <section style={{ display: "flex", flexDirection: "column", gap: 14 }}>
             <h2 className="secao">Compradores</h2>
             <p className="mudo pequeno" style={{ margin: 0 }}>Escolha um cliente já cadastrado pelo nome para preencher tudo sozinho. Quem é novo entra em Clientes ao salvar.</p>
-            <Comprador titulo="Comprador (marido)" valor={f.comprador1} clientes={clientes} aoMudar={(c) => set("comprador1", c)} erroNome={erros.nome1} erroCPF={erros.cpf1} comEndereco />
-            <Comprador titulo="Cônjuge (esposa)" valor={f.comprador2} clientes={clientes} aoMudar={(c) => set("comprador2", c)} erroCPF={erros.cpf2} comEndereco={!mesmoEndereco}>
+            <Comprador titulo="1º comprador" papel={f.papel1} aoMudarPapel={(p) => set("papel1", p)} valor={f.comprador1} clientes={clientes} aoMudar={(c) => set("comprador1", c)} erroNome={erros.nome1} erroCPF={erros.cpf1} comEndereco />
+            <Comprador titulo="2º comprador (opcional)" papel={f.papel2} aoMudarPapel={(p) => set("papel2", p)} valor={f.comprador2} clientes={clientes} aoMudar={(c) => set("comprador2", c)} erroCPF={erros.cpf2} comEndereco={!mesmoEndereco}>
               <label className="caixa-marcar">
                 <input type="checkbox" checked={mesmoEndereco} onChange={(e) => setMesmoEndereco(e.target.checked)} />
                 Mora no mesmo endereço do comprador
@@ -306,6 +329,14 @@ export default function NovaVenda({ navegar, id }: { navegar: Navegar; id?: numb
                 + Adicionar intermediária
               </button>
             </div>
+
+            <div className="grade" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", marginTop: 4 }}>
+              <label className="campo">
+                Parcela das chaves (R$)
+                <CampoDinheiro className="num" valor={f.chaves} aoMudar={(v) => set("chaves", v)} placeholder="0,00 (se não tiver, deixe vazio)" />
+                <span className="pequeno mudo" style={{ fontWeight: 400 }}>Paga na entrega das chaves{f.entrega ? ` (previsão ${mes(f.entrega)})` : ""}.</span>
+              </label>
+            </div>
           </section>
 
           <section style={{ display: "flex", flexDirection: "column" }}>
@@ -356,7 +387,7 @@ export default function NovaVenda({ navegar, id }: { navegar: Navegar; id?: numb
         <aside aria-label="Resumo da venda" style={{ flex: "1 1 320px", maxWidth: 400, display: "flex", flexDirection: "column", gap: 14, position: "sticky", top: 24 }}>
           <section className="cartao-escuro" style={{ display: "flex", flexDirection: "column", gap: 18 }}>
             <div>
-              <p className="mudo pequeno" style={{ margin: 0 }}>{(f.unidade || "Unidade") + (f.bloco ? ` · ${f.bloco}` : "") + (f.empreendimento ? ` · ${f.empreendimento}` : "")}</p>
+              <p className="mudo pequeno" style={{ margin: 0 }}>{apto(f.unidade) + (f.empreendimento ? ` · ${f.empreendimento}` : "")}</p>
               <p className="serif num" style={{ margin: "6px 0 0", fontSize: "2em" }}>{brl(f.valor)}</p>
             </div>
             <div className="barra" aria-hidden="true"><span style={{ width: `${Math.min(100, Math.max(0, f.pctEntrada))}%` }} /></div>
@@ -376,6 +407,7 @@ export default function NovaVenda({ navegar, id }: { navegar: Navegar; id?: numb
                 [`Mensais (${f.qtdMensais}× ${brl(f.mensal).replace("R$ ", "")})`, brl(r.totalMensais)],
                 ...(r.ajusteUltimaMensal ? ([["Última mensal (ajuste de centavos)", brl(f.mensal + r.ajusteUltimaMensal)]] as [string, string][]) : []),
                 [`Intermediárias (${f.intermediarias.filter((i) => i.valor > 0).length})`, brl(r.totalIntermediarias)],
+                ...(r.chaves ? ([["Parcela das chaves", brl(r.chaves)]] as [string, string][]) : []),
               ]}
               total={["Plano da entrada", brl(r.plano)]}
             />
@@ -383,7 +415,7 @@ export default function NovaVenda({ navegar, id }: { navegar: Navegar; id?: numb
               itens={[
                 ["Corretagem", f.temCorretagem ? `${brl(r.corretagem)} (${pct(f.pctCorretagem)})` : "Sem corretagem"],
                 ["Correção do saldo", f.indice],
-                ["Entrega", f.entrega ? mes(f.entrega) : "—"],
+                ["Previsão de entrega", f.entrega ? mes(f.entrega) : "—"],
               ]}
             />
           </section>
@@ -454,8 +486,10 @@ function Linhas({ itens, total }: { itens: [string, string][]; total?: [string, 
   );
 }
 
-function Comprador({ titulo, valor, aoMudar, clientes, erroNome, erroCPF, comEndereco, children }: {
+function Comprador({ titulo, papel, aoMudarPapel, valor, aoMudar, clientes, erroNome, erroCPF, comEndereco, children }: {
   titulo: string;
+  papel: string;
+  aoMudarPapel: (p: string) => void;
   valor: DadosCliente;
   aoMudar: (c: DadosCliente) => void;
   clientes: Cliente[];
@@ -469,8 +503,12 @@ function Comprador({ titulo, valor, aoMudar, clientes, erroNome, erroCPF, comEnd
 
   function mudarNome(nome: string) {
     const achou = clientes.find((c) => c.nome.toLowerCase() === nome.trim().toLowerCase());
-    if (achou && achou.id !== valor.id) return aoMudar({ ...clienteVazio(), ...achou, nome });
-    aoMudar({ ...valor, nome, id: achou ? valor.id : undefined });
+    aoMudar({ ...valor, nome, id: achou && achou.id === valor.id ? valor.id : undefined });
+  }
+
+  function escolherCliente(id: number | string) {
+    const c = clientes.find((x) => x.id === id);
+    if (c) aoMudar({ ...clienteVazio(), ...c });
   }
 
   async function mudarCep(texto: string) {
@@ -488,11 +526,30 @@ function Comprador({ titulo, valor, aoMudar, clientes, erroNome, erroCPF, comEnd
 
   return (
     <div className="comprador">
-      <h3>{titulo}{valor.id && <span className="tag tag-pago">Cliente cadastrado</span>}</h3>
+      <h3>
+        <span className="linha" style={{ gap: 10 }}>
+          {titulo}
+          {valor.id && <span className="chip verde">Cliente cadastrado</span>}
+        </span>
+        <label className="linha" style={{ gap: 8, fontWeight: 400, fontSize: "0.9em", color: "var(--mudo)" }}>
+          Papel na compra
+          <select className="entrada" style={{ width: "auto", minHeight: 38, fontSize: "0.95rem" }} value={papel} onChange={(e) => aoMudarPapel(e.target.value)}>
+            {PAPEIS.map((p) => <option key={p}>{p}</option>)}
+          </select>
+        </label>
+      </h3>
       <div className="grade">
         <label className="campo inteiro">
           Nome completo
-          <input list="lista-clientes" value={valor.nome} onChange={(e) => mudarNome(e.target.value)} placeholder="Nome e sobrenome" aria-invalid={!!erroNome} />
+          <Autocomplete
+            valor={valor.nome}
+            aoMudar={mudarNome}
+            aoEscolher={(o) => escolherCliente(o.id)}
+            opcoes={clientes.map((c) => ({ id: c.id, titulo: c.nome, sub: [c.cpf && `CPF ${c.cpf}`, c.telefone].filter(Boolean).join(" · ") || undefined }))}
+            placeholder="Digite o nome ou escolha um cliente já cadastrado"
+            rotuloNovo="Novo cliente"
+            invalido={!!erroNome}
+          />
           {erroNome && <span className="erro">{erroNome}</span>}
         </label>
         <label className="campo">

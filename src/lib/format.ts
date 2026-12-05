@@ -85,28 +85,23 @@ export function saudacao(): string {
   return "Boa noite";
 }
 
-const FRASES: Record<"madrugada" | "manha" | "tarde" | "noite" | "sempre", string[]> = {
-  madrugada: ["Trabalhando até tarde? Não esquece de descansar.", "O silêncio da madrugada é ótimo pra organizar as contas.", "Café forte e planilha em dia."],
-  manha: ["Café na mão e bora vender apartamento.", "Dia novo, chave nova.", "Que hoje saia pelo menos uma proposta assinada.", "Manhã boa pra ligar pros clientes."],
-  tarde: ["Hora de conferir quem já pagou.", "Tarde produtiva: uma visita a mais, uma venda a mais.", "Já tomou água hoje?", "Metade do dia, metade da meta."],
-  noite: ["Fechando o dia com as contas em ordem.", "Amanhã tem mais. Bom descanso.", "Noite tranquila: tá tudo anotado aqui.", "Dia vencido. Agora é sofá."],
-  sempre: [
-    "Cada parcela paga é um tijolo a mais.",
-    "Quem anota não esquece.",
-    "Imóvel na planta hoje, chave na mão amanhã.",
-    "Organização também vende.",
-    "Tudo certo por aqui. Bora pra próxima venda.",
-    "Cliente bem atendido volta e indica.",
-    "Devagar e sempre, igual obra bem feita.",
-  ],
+// Saudações do Início, no estilo da tela inicial do Claude. "{n}" vira o nome.
+const SAUDACOES: Record<"madrugada" | "manha" | "tarde" | "noite" | "sempre", string[]> = {
+  madrugada: ["Acordado ainda, {n}?", "Madrugada produtiva, {n}?", "Boa madrugada, {n}"],
+  manha: ["Bom dia, {n}", "Bom dia, {n}. Café já tá pronto?", "Bora começar o dia, {n}?", "Manhã boa pra vender, {n}"],
+  tarde: ["Boa tarde, {n}", "Boa tarde, {n}. Como tá o dia?", "E a tarde, {n}? Rendendo?"],
+  noite: ["Boa noite, {n}", "Fechando o dia, {n}?", "Boa noite, {n}. Tudo em ordem?"],
+  sempre: ["E aí, {n}. Tudo certo?", "Olá, {n}", "Bem-vindo de volta, {n}", "Que bom te ver, {n}", "Bora vender, {n}?", "Tudo tranquilo, {n}?"],
 };
 
-/** Uma frase aleatória que combina com a hora do dia. */
-export function fraseDoMomento(): string {
+/** Saudação aleatória que combina com a hora do dia. */
+export function saudacaoAleatoria(nome: string): string {
   const h = new Date().getHours();
   const periodo = h < 5 ? "madrugada" : h < 12 ? "manha" : h < 18 ? "tarde" : "noite";
-  const lista = [...FRASES[periodo], ...FRASES.sempre];
-  return lista[Math.floor(Math.random() * lista.length)];
+  const lista = [...SAUDACOES[periodo], ...SAUDACOES.sempre];
+  const f = lista[Math.floor(Math.random() * lista.length)];
+  // Sem nome cadastrado: tira o ", {n}" e o "{n}" que sobrar.
+  return nome ? f.replace("{n}", nome) : f.replace(/,? \{n\}/, "").replace("{n}", "").trim();
 }
 
 export function bytes(n: number): string {

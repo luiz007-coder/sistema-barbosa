@@ -98,7 +98,7 @@ export default function Empreendimentos({ navegar }: { navegar: Navegar }) {
       </div>
 
       {filtrados.length ? (
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(340px, 1fr))", gap: 16 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 400px), 1fr))", gap: 16 }}>
           {filtrados.map((e) => {
             const st = e.status || "Em obras";
             const pct = Math.max(0, Math.min(100, e.obra_pct || 0));

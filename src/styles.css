@@ -161,8 +161,9 @@ a:hover { color: var(--link-hover); }
 }
 
 .conteudo { flex: 1; min-width: 0; overflow-y: auto; }
-.pagina { max-width: 1040px; margin: 0 auto; padding: 48px 40px 64px; display: flex; flex-direction: column; gap: 28px; }
-.pagina.larga { max-width: 1140px; }
+/* As páginas ocupam a tela; só limitam em monitores muito largos. */
+.pagina { max-width: 1520px; margin: 0 auto; padding: 44px clamp(24px, 3vw, 56px) 64px; display: flex; flex-direction: column; gap: 28px; }
+.pagina.larga { max-width: 1520px; }
 
 h1.titulo { margin: 0; font-family: var(--serif); font-size: 2.2em; font-weight: 400; letter-spacing: -0.01em; }
 h2.secao { margin: 0; font-family: var(--serif); font-size: 1.4em; font-weight: 500; }
@@ -551,6 +552,11 @@ h3.grupo { margin: 0 0 4px; font-size: 1em; font-weight: 600; }
 .saudacao .relogio .hora { font-family: var(--serif); font-size: 2.3em; line-height: 1; font-variant-numeric: tabular-nums; color: var(--texto); }
 .saudacao .relogio .dia { color: var(--mudo); font-size: 0.88em; margin-top: 6px; }
 .marca .marca-nome { white-space: nowrap; }
-.marca .btn-olho { flex-shrink: 0; margin-right: -6px; }
+.marca .btn-olho { flex-shrink: 0; }
+.marca { padding-right: 0; }
+.marca .marca-nome { font-size: 1.08em; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .marca .marca-icone { flex-shrink: 0; }
 .marca { gap: 9px; }
+.marca { gap: 8px; padding-left: 6px; }
+.marca .marca-nome { font-size: 1.02em; }
+.marca .btn-olho { width: 28px; height: 28px; }

@@ -115,13 +115,15 @@ export default function Empreendimentos({ navegar }: { navegar: Navegar }) {
 
                 {local && <div className="linha pequeno" style={{ gap: 6, color: "var(--texto2)" }}><Icone nome="predio" tamanho={15} /> {local}</div>}
 
-                <div>
-                  <div className="linha pequeno" style={{ justifyContent: "space-between", marginBottom: 6 }}>
-                    <span className="mudo">Andamento da obra</span>
-                    <b>{st === "Pronto" ? "100%" : `${pct}%`}</b>
+                {pct > 0 && st !== "Pronto" && (
+                  <div>
+                    <div className="linha pequeno" style={{ justifyContent: "space-between", marginBottom: 6 }}>
+                      <span className="mudo">Andamento da obra</span>
+                      <b>{pct}%</b>
+                    </div>
+                    <div className="barra clara" aria-hidden="true"><span style={{ width: `${pct}%` }} /></div>
                   </div>
-                  <div className="barra clara" aria-hidden="true"><span style={{ width: `${st === "Pronto" ? 100 : pct}%` }} /></div>
-                </div>
+                )}
 
                 <div className="emp-stats">
                   <div><div className="r">Vendidas</div><div className="v">{e.unidades ?? 0}{e.total_unid ? <span className="mudo" style={{ fontSize: "0.75em" }}> / {e.total_unid}</span> : null}</div></div>
@@ -198,9 +200,9 @@ function FormEmpreendimento({ valor, aoMudar, fechar, salvar, excluir }: {
 
           <div className="campo compacto span-2">
             Situação
-            <Escolhas opcoes={STATUS} valor={valor.status || "Em obras"} aoMudar={(v) => aoMudar({ ...valor, status: v, obra_pct: v === "Pronto" ? 100 : valor.obra_pct })} rotulo="Situação da obra" />
+            <Escolhas opcoes={STATUS} valor={valor.status || "Em obras"} aoMudar={(v) => aoMudar({ ...valor, status: v })} rotulo="Situação da obra" />
           </div>
-          <label className="campo compacto">Andamento da obra (%)<input inputMode="numeric" value={valor.obra_pct || ""} onChange={(e) => num("obra_pct", e.target.value, 100)} placeholder="0" /></label>
+          <label className="campo compacto">Andamento da obra (%)<input inputMode="numeric" value={valor.obra_pct || ""} onChange={(e) => num("obra_pct", e.target.value, 100)} placeholder="Opcional" /></label>
           <label className="campo compacto">
             Previsão de entrega
             <input type="month" value={valor.entrega} onChange={(e) => set("entrega", e.target.value)} />

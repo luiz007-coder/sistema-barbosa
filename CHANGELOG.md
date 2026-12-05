@@ -1,6 +1,7 @@
-Versão 0.3.1
+Versão 0.3.2
 
-- Corrige a correção do saldo pelo INCC (era um bug: não calculava). Agora o app busca o índice no Banco Central e mostra o saldo corrigido desde o mês da venda; também vale para IPCA e IGP-M;
-- Corrige o nº de mensais, que não era calculado: agora o valor da mensal sai do nº de mensais, e o nº de mensais sai do valor da mensal;
-- Quando sobra um pedaço, a última mensal fica com o valor certo para fechar a entrada;
-- Remove o selo "Cliente cadastrado" que quebrava o layout dos compradores.
+- Corrige o aviso "Não deu pra buscar o INCC" em vendas recentes: quando o índice do mês ainda não saiu, o app agora mostra que ele ainda não foi divulgado;
+- Botões de "Marcar como pago" menores;
+- Anexos sem a categoria "Matrícula / escritura";
+- PDFs mais limpos: sem "Venda nº", sem textos repetidos e com o número da página no canto inferior direito;
+- A corretagem só aparece nos PDFs se você marcar a opção (no menu de PDFs da venda ou em Configurações).

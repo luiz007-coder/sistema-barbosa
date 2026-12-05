@@ -118,7 +118,7 @@ export interface Anexo {
   criado_em: string;
 }
 
-export const CATEGORIAS_ANEXO = ["Contrato", "Comprovante", "Documento pessoal", "Matrícula / escritura", "Outro"];
+export const CATEGORIAS_ANEXO = ["Contrato", "Comprovante", "Documento pessoal", "Outro"];
 
 export interface VendaLista {
   id: number;

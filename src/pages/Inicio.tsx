@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Navegar } from "../App";
 import { listarVendas, parcelasEmAberto, ParcelaComVenda, VendaLista } from "../lib/db";
-import { brl, brlCurto, data, hojeISO, isoDe, mes, mesAtualISO, nomeMes, saudacao } from "../lib/format";
+import { brl, brlCurto, data, fraseDoMomento, hojeISO, isoDe, mes, mesAtualISO, nomeMes, saudacao } from "../lib/format";
 import { nomeParcela } from "../lib/plano";
 import { useSettings } from "../lib/settings";
 import { Icone } from "../components/ui";
@@ -14,6 +14,12 @@ export default function Inicio({ navegar }: { navegar: Navegar }) {
   const [abertas, setAbertas] = useState<ParcelaComVenda[]>([]);
 
   const [erro, setErro] = useState("");
+  const [frase] = useState(fraseDoMomento);
+  const [agora, setAgora] = useState(() => new Date());
+  useEffect(() => {
+    const t = setInterval(() => setAgora(new Date()), 1000);
+    return () => clearInterval(t);
+  }, []);
   useEffect(() => {
     (async () => {
       setVendas(await listarVendas());
@@ -40,9 +46,18 @@ export default function Inicio({ navegar }: { navegar: Navegar }) {
 
   return (
     <div className="pagina">
-      <div className="linha" style={{ gap: 14 }}>
-        <Icone nome="sol" tamanho={32} cor="var(--ambar)" />
-        <h1 className="titulo">{saudacao()}{nome ? `, ${nome}` : ""}</h1>
+      <div className="saudacao">
+        <div>
+          <div className="linha" style={{ gap: 14 }}>
+            <Icone nome={agora.getHours() >= 6 && agora.getHours() < 18 ? "sol" : "lua"} tamanho={32} cor="var(--ambar)" />
+            <h1 className="titulo">{saudacao()}{nome ? `, ${nome}` : ""}</h1>
+          </div>
+          <p className="frase">{frase}</p>
+        </div>
+        <div className="relogio" aria-label="Horário">
+          <div className="hora">{agora.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</div>
+          <div className="dia">{(() => { const d = agora.toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" }); return d.charAt(0).toUpperCase() + d.slice(1); })()}</div>
+        </div>
       </div>
 
       <section className="resumo" aria-label="Resumo">

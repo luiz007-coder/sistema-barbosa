@@ -30,8 +30,11 @@ function atualizar(indice: string, desde: string): Promise<string | undefined> {
         const inicio = ultimo && ultimo > desde ? ultimo : desde;
         const [a, m] = inicio.split("-");
         try {
-          const texto = await invoke<string>("buscar_indice", { serie: SERIES[indice], inicio: `01/${m}/${a}` });
-          const linhas = JSON.parse(texto) as { data: string; valor: string }[];
+          const h = new Date();
+          const fim = `${String(h.getDate()).padStart(2, "0")}/${String(h.getMonth() + 1).padStart(2, "0")}/${h.getFullYear()}`;
+          const texto = await invoke<string>("buscar_indice", { serie: SERIES[indice], inicio: `01/${m}/${a}`, fim });
+          const dados = JSON.parse(texto);
+          const linhas = (Array.isArray(dados) ? dados : []) as { data: string; valor: string }[];
           for (const l of linhas) {
             const [, mm, aa] = l.data.split("/");
             const v = parseFloat(String(l.valor).replace(",", "."));

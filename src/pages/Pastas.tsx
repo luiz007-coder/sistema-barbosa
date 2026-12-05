@@ -249,7 +249,7 @@ export default function Pastas({ navegar, caminho }: { navegar: Navegar; caminho
             nome: nomeParcela(p.tipo, p.numero, p.total),
             sub: `${p.vencimento < hoje ? "Venceu" : "Vence"} em ${data(p.vencimento)}${p.ajustada ? " · valor ajustado" : ""}`,
             direita: brl(p.valor),
-            acao: <button className="btn btn-primario" style={{ minHeight: 36 }} onClick={() => setPagar(p)}>Registrar pagamento</button>,
+            acao: <button className="btn btn-primario btn-mini" onClick={() => setPagar(p)}>Marcar como pago</button>,
           }))}
         />
       );

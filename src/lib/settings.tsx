@@ -41,6 +41,9 @@ export interface Configuracoes {
   mostrarNovidades: boolean;
   ultimaVerificacao: string; // ISO
   ultimaVersaoVista: string;
+  // Valores e PDFs
+  ocultarValores: boolean;
+  corretagemNoPdf: boolean;
 }
 
 export const PADRAO: Configuracoes = {
@@ -73,6 +76,8 @@ export const PADRAO: Configuracoes = {
   mostrarNovidades: true,
   ultimaVerificacao: "",
   ultimaVersaoVista: "",
+  ocultarValores: false,
+  corretagemNoPdf: false,
 };
 
 interface Ctx {

@@ -18,6 +18,7 @@ export function useComprovante() {
     setGerando(true);
     try {
       const { salvarEAbrir } = await import("../lib/pdf");
+      (await import("../lib/comprovantes")).opcoesPdf.corretagem = cfg.corretagemNoPdf;
       const { nome, def } = await fazer({ nome: cfg.nome, telefone: cfg.telefone, email: cfg.email });
       const caminho = await salvarEAbrir(nome, def);
       avisar("PDF salvo em Documentos › Sistema Barbosa › Comprovantes");

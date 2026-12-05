@@ -4,7 +4,7 @@ import { buscarVenda, Cliente, desfazerPagamento, excluirVenda, Parcela, VendaCo
 import { apto, brl, brlCurto, data, hojeISO, mes, pct } from "../lib/format";
 import { nomeParcela, resumir } from "../lib/plano";
 import { useSettings } from "../lib/settings";
-import { Icone, mensagemErro, useFeedback } from "../components/ui";
+import { Icone, mensagemErro, Switch, useFeedback } from "../components/ui";
 import { FalhaCarregar } from "../components/telas";
 import { useComprovante } from "../components/comprovante";
 import { Modal } from "../components/ui";
@@ -14,7 +14,7 @@ import { Correcao, correcaoDesde, mesBaseVenda, SERIES } from "../lib/indices";
 type Aba = "proximas" | "pagas" | "todas";
 
 export default function Contrato({ navegar, id }: { navegar: Navegar; id: number }) {
-  const { cfg } = useSettings();
+  const { cfg, set: setCfg } = useSettings();
   const { confirmar, avisar } = useFeedback();
   const [v, setV] = useState<VendaCompleta | null | undefined>(undefined);
   const [aba, setAba] = useState<Aba>("proximas");
@@ -235,7 +235,7 @@ export default function Contrato({ navegar, id }: { navegar: Navegar; id: number
                     {!fin && !p.pago_em && (
                       <span className="linha" style={{ justifyContent: "flex-end", flexWrap: "nowrap", gap: 12 }}>
                         <button className="btn-link" onClick={() => setAjustar(p)}>Editar</button>
-                        <button className="btn btn-primario" style={{ minHeight: 38 }} onClick={() => setPagar(p)}>Marcar como pago</button>
+                        <button className="btn btn-primario btn-mini" onClick={() => setPagar(p)}>Marcar como pago</button>
                       </span>
                     )}
                   </span>
@@ -295,6 +295,10 @@ export default function Contrato({ navegar, id }: { navegar: Navegar; id: number
               <span className="mudo pequeno">{doc.d}</span>
             </button>
           ))}
+          <label className="linha" style={{ gap: 10, justifyContent: "space-between", padding: "4px 2px" }}>
+            <span>Mostrar a corretagem nos PDFs</span>
+            <Switch rotulo="Mostrar a corretagem nos PDFs" ligado={cfg.corretagemNoPdf} aoMudar={(x) => setCfg("corretagemNoPdf", x)} />
+          </label>
           {gerando && <p className="mudo pequeno" style={{ margin: 0 }}>Gerando o PDF…</p>}
           <div className="acoes"><button className="btn" onClick={() => setDocumentos(false)}>Fechar</button></div>
         </Modal>

@@ -13,12 +13,20 @@ const nf2 = new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 2, maximumFr
 const nf0 = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 0 });
 const nfPct = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 });
 
-/** 125000 -> "R$ 1.250,00" */
-export const brl = (centavos: number) => "R$ " + nf2.format((centavos || 0) / 100);
+// "Olho" de esconder valores (como nos apps de banco). Os PDFs sempre usam brlSempre.
+let ocultos = false;
+const OCULTO = "R$ •••••";
+export const setValoresOcultos = (v: boolean) => { ocultos = v; };
+
+/** 125000 -> "R$ 1.250,00", mesmo com os valores escondidos (para PDFs). */
+export const brlSempre = (centavos: number) => "R$ " + nf2.format((centavos || 0) / 100);
+
+/** 125000 -> "R$ 1.250,00" (ou "R$ •••••" com os valores escondidos) */
+export const brl = (centavos: number) => (ocultos ? OCULTO : brlSempre(centavos));
 
 /** Versão curta para painéis: sem centavos quando o valor é redondo. */
 export const brlCurto = (centavos: number) =>
-  centavos % 100 === 0 ? "R$ " + nf0.format(centavos / 100) : brl(centavos);
+  ocultos ? OCULTO : centavos % 100 === 0 ? "R$ " + nf0.format(centavos / 100) : brlSempre(centavos);
 
 /** Texto do campo de dinheiro: 125000 -> "1.250,00" */
 export const centavosParaCampo = (centavos: number) => (centavos ? nf2.format(centavos / 100) : "");
@@ -71,9 +79,34 @@ export const nomeMes = (m: number) => ["janeiro", "fevereiro", "março", "abril"
 
 export function saudacao(): string {
   const h = new Date().getHours();
+  if (h < 5) return "Boa madrugada";
   if (h < 12) return "Bom dia";
   if (h < 18) return "Boa tarde";
   return "Boa noite";
+}
+
+const FRASES: Record<"madrugada" | "manha" | "tarde" | "noite" | "sempre", string[]> = {
+  madrugada: ["Trabalhando até tarde? Não esquece de descansar.", "O silêncio da madrugada é ótimo pra organizar as contas.", "Café forte e planilha em dia."],
+  manha: ["Café na mão e bora vender apartamento.", "Dia novo, chave nova.", "Que hoje saia pelo menos uma proposta assinada.", "Manhã boa pra ligar pros clientes."],
+  tarde: ["Hora de conferir quem já pagou.", "Tarde produtiva: uma visita a mais, uma venda a mais.", "Já tomou água hoje?", "Metade do dia, metade da meta."],
+  noite: ["Fechando o dia com as contas em ordem.", "Amanhã tem mais. Bom descanso.", "Noite tranquila: tá tudo anotado aqui.", "Dia vencido. Agora é sofá."],
+  sempre: [
+    "Cada parcela paga é um tijolo a mais.",
+    "Quem anota não esquece.",
+    "Imóvel na planta hoje, chave na mão amanhã.",
+    "Organização também vende.",
+    "Tudo certo por aqui. Bora pra próxima venda.",
+    "Cliente bem atendido volta e indica.",
+    "Devagar e sempre, igual obra bem feita.",
+  ],
+};
+
+/** Uma frase aleatória que combina com a hora do dia. */
+export function fraseDoMomento(): string {
+  const h = new Date().getHours();
+  const periodo = h < 5 ? "madrugada" : h < 12 ? "manha" : h < 18 ? "tarde" : "noite";
+  const lista = [...FRASES[periodo], ...FRASES.sempre];
+  return lista[Math.floor(Math.random() * lista.length)];
 }
 
 export function bytes(n: number): string {

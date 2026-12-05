@@ -535,3 +535,22 @@ h3.grupo { margin: 0 0 4px; font-size: 1em; font-weight: 600; }
 .vaga-campo { display: flex; gap: 8px; min-width: 0; }
 .vaga-campo .segmentado { min-width: 0; display: flex; }
 .vaga-campo .segmentado button { min-width: 0; padding: 0 16px; white-space: nowrap; }
+
+/* Botão compacto (ex.: "Marcar como pago" nas listas) */
+.btn.btn-mini { min-height: 32px; padding: 0 12px; font-size: 0.84em; border-radius: 8px; gap: 6px; }
+
+/* Olho de esconder valores, ao lado do nome no menu */
+.marca .btn-olho { margin-left: auto; width: 32px; height: 32px; border-radius: 9px; border: 0; background: transparent; color: var(--mudo); display: flex; align-items: center; justify-content: center; }
+.marca .btn-olho:hover { background: var(--ativo); color: var(--texto); }
+.marca .btn-olho[aria-pressed="true"] { color: var(--ambar); }
+
+/* Saudação do Início com relógio */
+.saudacao { display: flex; align-items: flex-end; justify-content: space-between; gap: 20px; flex-wrap: wrap; }
+.saudacao .frase { margin: 6px 0 0; color: var(--mudo); font-size: 1.02em; }
+.saudacao .relogio { text-align: right; }
+.saudacao .relogio .hora { font-family: var(--serif); font-size: 2.3em; line-height: 1; font-variant-numeric: tabular-nums; color: var(--texto); }
+.saudacao .relogio .dia { color: var(--mudo); font-size: 0.88em; margin-top: 6px; }
+.marca .marca-nome { white-space: nowrap; }
+.marca .btn-olho { flex-shrink: 0; margin-right: -6px; }
+.marca .marca-icone { flex-shrink: 0; }
+.marca { gap: 9px; }

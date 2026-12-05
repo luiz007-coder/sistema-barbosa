@@ -1,7 +1,7 @@
 // Os documentos em PDF do Sistema Barbosa. Cada função devolve a definição pronta para salvarEAbrir().
 import type { Content, TDocumentDefinitions } from "pdfmake/interfaces";
 import type { Cliente, DadosCliente, FichaVenda, Parcela, VendaCompleta, VendaLista } from "./db";
-import { apto, brl, data, dataPorExtenso, hojeISO, mes, pct, porExtenso } from "./format";
+import { apto, brlSempre as brl, data, dataPorExtenso, hojeISO, mes, pct, porExtenso } from "./format";
 import { gerarParcelas, nomeParcela, PlanoVenda, resumir, TipoParcela } from "./plano";
 import { assinaturas, aviso, caixas, COR, dados, documento, paragrafo, secao, situacao, tabela, topo } from "./pdf";
 
@@ -12,6 +12,9 @@ export interface Emissor {
 }
 
 const pad = (n: number, t = 4) => String(n).padStart(t, "0");
+
+/** Opções dos PDFs, ajustadas pelo app antes de gerar (Configurações). */
+export const opcoesPdf = { corretagem: false };
 
 // ---------- Ajudantes ----------
 
@@ -192,7 +195,9 @@ function resumoValores(v: VendaDoc): Content {
       ["Valor do imóvel", brl(v.plano.valor)],
       [`Entrada · ${pct(v.plano.pctEntrada)}`, brl(r.entrada)],
       [`Financiamento · ${pct(100 - v.plano.pctEntrada)}`, brl(r.financiamento)],
-      [`Corretagem${v.plano.temCorretagem ? ` · ${pct(v.plano.pctCorretagem)}` : ""}`, v.plano.temCorretagem ? brl(r.corretagem) : "—"],
+      ...(opcoesPdf.corretagem
+        ? ([[`Corretagem${v.plano.temCorretagem ? ` · ${pct(v.plano.pctCorretagem)}` : ""}`, v.plano.temCorretagem ? brl(r.corretagem) : "—"]] as [string, string][])
+        : []),
     ],
     0
   );
@@ -213,7 +218,7 @@ export function recibo(venda: VendaCompleta, p: Parcela, emissor: Emissor): { no
   const valor = p.valor_pago ?? p.valor;
   const pagadores = v.compradores.length ? v.compradores.map((c) => (c.cpf ? `${c.nome} (CPF ${c.cpf})` : c.nome)).join(" e ") : "o(s) comprador(es)";
   const def = documento({ tipo: "Recibo de pagamento", codigo: `Nº ${codigo}` }, [
-    topo("Recibo de pagamento", brl(valor), `(${porExtenso(valor)})`),
+    topo("Recibo de pagamento", brl(valor)),
     paragrafo([
       "Recebi de ",
       { text: pagadores, bold: true },
@@ -227,9 +232,9 @@ export function recibo(venda: VendaCompleta, p: Parcela, emissor: Emissor): { no
     secao("Detalhes"),
     dados(
       [
-        ["Unidade", nomeUnidade(v)], ["Empreendimento", v.empreendimento], ["Parcela", nomeParcela(p.tipo, p.numero, p.total)],
-        ["Vencimento", data(p.vencimento)], ["Data do pagamento", data(pagoEm)], ["Valor pago", brl(valor)],
-        ["Forma de pagamento", p.forma], ["Valor previsto da parcela", brl(p.valor)], ["Observação", p.observacao],
+        ["Data do pagamento", data(pagoEm)], ["Forma de pagamento", p.forma],
+        ...(valor !== p.valor ? ([["Valor previsto da parcela", brl(p.valor)]] as [string, string][]) : []),
+        ["Observação", p.observacao],
       ],
       3
     ),
@@ -243,8 +248,8 @@ export function recibo(venda: VendaCompleta, p: Parcela, emissor: Emissor): { no
 
 export function espelho(venda: VendaCompleta, emissor: Emissor) {
   const v = daVenda(venda);
-  const def = documento({ tipo: "Espelho da venda", codigo: `Venda nº ${pad(venda.id)}` }, [
-    topo("Espelho da venda", nomeUnidade(v), [v.empreendimento, nomesCompradores(v)].filter(Boolean).join("  ·  ")),
+  const def = documento({ tipo: "Espelho da venda" }, [
+    topo("Espelho da venda", nomeUnidade(v), v.empreendimento || undefined),
     resumoValores(v),
     secao("Compradores"),
     ...blocoCompradores(v),
@@ -264,8 +269,8 @@ export function espelho(venda: VendaCompleta, emissor: Emissor) {
 
 export function proposta(f: FichaVenda, emissor: Emissor) {
   const v = daFicha(f);
-  const def = documento({ tipo: "Proposta de compra", codigo: `Emitida em ${data(hojeISO())}` }, [
-    topo("Proposta de compra", nomeUnidade(v), [v.empreendimento, nomesCompradores(v)].filter(Boolean).join("  ·  ")),
+  const def = documento({ tipo: "Proposta de compra" }, [
+    topo("Proposta de compra", nomeUnidade(v), [v.empreendimento, `emitida em ${data(hojeISO())}`].filter(Boolean).join("  ·  ")),
     resumoValores(v),
     secao("Proponentes"),
     ...blocoCompradores(v),
@@ -295,7 +300,7 @@ export function extrato(venda: VendaCompleta) {
   const pagas = entrada.filter((p) => p.pago_em);
   const atrasadas = entrada.filter((p) => !p.pago_em && p.vencimento < hoje);
   const abertas = entrada.filter((p) => !p.pago_em);
-  const def = documento({ tipo: "Extrato de pagamentos", codigo: `Venda nº ${pad(venda.id)}` }, [
+  const def = documento({ tipo: "Extrato de pagamentos" }, [
     topo("Extrato de pagamentos", nomeUnidade(v), `${[v.empreendimento, nomesCompradores(v)].filter(Boolean).join("  ·  ")}  ·  posição em ${data(hoje)}`),
     caixas(
       [
@@ -330,7 +335,7 @@ export function quitacao(venda: VendaCompleta, emissor: Emissor) {
   const ultimo = entrada.map((p) => p.pago_em ?? "").sort().pop() || hojeISO();
   const fin = v.parcelas.find((p) => p.tipo === "financiamento");
   const qtd = (t: TipoParcela) => entrada.filter((p) => p.tipo === t).length;
-  const def = documento({ tipo: "Declaração de quitação", codigo: `Venda nº ${pad(venda.id)}` }, [
+  const def = documento({ tipo: "Declaração de quitação" }, [
     topo("Declaração", "Quitação da entrada", [nomeUnidade(v), v.empreendimento].filter(Boolean).join("  ·  ")),
     paragrafo([
       "Declaramos, para os devidos fins, que ",
@@ -342,8 +347,6 @@ export function quitacao(venda: VendaCompleta, emissor: Emissor) {
     fin
       ? paragrafo(`Permanece o saldo de ${brl(fin.valor)} (${porExtenso(fin.valor)}), a ser pago por meio de financiamento na entrega das chaves, com previsão para ${mes(v.entrega)}${v.indice !== "Sem correção" ? `, reajustado pelo ${v.indice}` : ""}.`)
       : "",
-    secao("Resumo"),
-    caixas([["Entrada quitada", brl(total)], ["Parcelas pagas", String(entrada.length)], ["Último pagamento", data(ultimo)]], 0),
     { text: dataPorExtenso(hojeISO()), alignment: "right", margin: [0, 30, 0, 0], color: COR.mudo },
     assinaturas([{ nome: emissor.nome || "Responsável", papel: "Responsável" }]),
   ]);
@@ -353,7 +356,7 @@ export function quitacao(venda: VendaCompleta, emissor: Emissor) {
 // ---------- 6. Ficha do cliente ----------
 
 export function fichaCliente(c: Cliente, vendas: VendaLista[]) {
-  const doc = documento({ tipo: "Ficha do cliente", codigo: `Cliente nº ${pad(c.id)}` }, [
+  const doc = documento({ tipo: "Ficha do cliente" }, [
     topo("Ficha do cliente", c.nome, [c.cpf && `CPF ${c.cpf}`, c.telefone].filter(Boolean).join("  ·  ")),
     secao("Dados pessoais"),
     dados(
@@ -384,9 +387,9 @@ export function relacaoVendas(vendas: VendaLista[]) {
   const total = vendas.reduce((a, v) => a + v.valor, 0);
   const corretagem = vendas.reduce((a, v) => a + v.corretagem, 0);
   const pago = vendas.reduce((a, v) => a + v.pago_entrada, 0);
-  const def = documento({ tipo: "Relação de vendas", codigo: `Posição em ${data(hojeISO())}` }, [
+  const def = documento({ tipo: "Relação de vendas" }, [
     topo("Relação de vendas", `${vendas.length} ${vendas.length === 1 ? "venda" : "vendas"}`, `Posição em ${dataPorExtenso(hojeISO())}`),
-    caixas([["Valor total vendido", brl(total)], ["Entradas recebidas", brl(pago)], ["Corretagem prevista", brl(corretagem)]], 0),
+    caixas([["Valor total vendido", brl(total)], ["Entradas recebidas", brl(pago)], ...(opcoesPdf.corretagem ? ([["Corretagem prevista", brl(corretagem)]] as [string, string][]) : [])], 0),
     secao("Vendas"),
     tabela(
       [

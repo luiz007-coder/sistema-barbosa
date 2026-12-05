@@ -245,6 +245,9 @@ function Conta() {
             Abrir pasta
           </button>
         </Opcao>
+        <Opcao titulo="Corretagem nos PDFs" desc="Mostra o valor da corretagem no espelho, na proposta e na relação de vendas">
+          <Switch rotulo="Corretagem nos PDFs" ligado={cfg.corretagemNoPdf} aoMudar={(v) => set("corretagemNoPdf", v)} />
+        </Opcao>
         <Opcao titulo="Espaço usado" desc="Banco de dados e backups">
           <span style={{ color: "var(--texto2)", fontWeight: 500 }}>{espaco ? `${bytes(espaco.db_bytes)} + ${bytes(espaco.backups_bytes)} em backups` : "—"}</span>
         </Opcao>

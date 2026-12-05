@@ -85,25 +85,24 @@ export function documento(cab: Cabecalho, conteudo: Content[], opcoes: { titulo?
               ],
             },
             { text: "Sistema Barbosa", font: "Serif", fontSize: 12.5, color: COR.navy, margin: [0, 4, 0, 0] },
-            {
-              width: "auto",
-              alignment: "right",
-              stack: [
-                { text: cab.tipo.toUpperCase(), fontSize: 7.5, bold: true, color: COR.mudo, characterSpacing: 1.2 },
-                cab.codigo ? { text: cab.codigo, fontSize: 8, color: COR.claro, margin: [0, 2, 0, 0] } : "",
-              ],
-            },
+            cab.codigo ? { width: "auto", text: cab.codigo, fontSize: 8, color: COR.claro, alignment: "right", margin: [0, 7, 0, 0] } : { width: "auto", text: "" },
           ],
         },
         { canvas: [{ type: "line", x1: 0, y1: 10, x2: 499, y2: 10, lineWidth: 0.8, lineColor: COR.borda }] },
       ],
     }),
-    footer: (pagina: number, total: number) => ({
+    footer: (pagina: number) => ({
       margin: [48, 18, 48, 0],
       stack: [
         { canvas: [{ type: "line", x1: 0, y1: 0, x2: 499, y2: 0, lineWidth: 0.8, lineColor: COR.borda }] },
-        { text: "Sistema Barbosa", font: "Serif", bold: true, fontSize: 22, color: COR.marca, alignment: "center", margin: [0, 10, 0, 0] },
-        { text: `Página ${pagina} de ${total}  ·  Gerado em ${geradoEm}`, fontSize: 7, color: COR.claro, alignment: "center", margin: [0, 2, 0, 0] },
+        {
+          margin: [0, 10, 0, 0],
+          columns: [
+            { width: "*", text: `Gerado em ${geradoEm}`, fontSize: 7, color: COR.claro, margin: [0, 12, 0, 0] },
+            { width: "auto", text: "Sistema Barbosa", font: "Serif", bold: true, fontSize: 22, color: COR.marca },
+            { width: "*", text: String(pagina), fontSize: 9, color: COR.mudo, alignment: "right", margin: [0, 11, 0, 0] },
+          ],
+        },
       ],
     }),
     content: conteudo,

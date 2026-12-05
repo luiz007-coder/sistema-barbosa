@@ -75,16 +75,20 @@ fn espaco_disco(p: &Path) -> (u64, u64) {
 
 /// Busca a série no Banco Central (SGS). Devolve o JSON como veio: [{"data":"01/01/2026","valor":"0.35"}, ...]
 #[tauri::command]
-async fn buscar_indice(serie: u32, inicio: String) -> Result<String, String> {
+async fn buscar_indice(serie: u32, inicio: String, fim: String) -> Result<String, String> {
     #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();
-    let url = format!("https://api.bcb.gov.br/dados/serie/bcdata.sgs.{serie}/dados?formato=json&dataInicial={inicio}");
+    let url = format!("https://api.bcb.gov.br/dados/serie/bcdata.sgs.{serie}/dados?formato=json&dataInicial={inicio}&dataFinal={fim}");
     let cliente = reqwest::Client::builder()
         .user_agent("SistemaBarbosa")
         .timeout(Duration::from_secs(20))
         .build()
         .map_err(|e| e.to_string())?;
     let r = cliente.get(url).send().await.map_err(|e| format!("Sem conexão com o Banco Central: {e}"))?;
+    // O Banco Central responde 404 quando ainda não há índice no período (ex.: venda deste mês).
+    if r.status() == reqwest::StatusCode::NOT_FOUND {
+        return Ok("[]".into());
+    }
     if !r.status().is_success() {
         return Err(format!("O Banco Central respondeu {}", r.status()));
     }

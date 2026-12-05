@@ -1,3 +1,4 @@
+import { setValoresOcultos } from "./lib/format";
 import { useEffect, useRef, useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";
 import { hashSenha, useSettings } from "./lib/settings";
@@ -28,6 +29,7 @@ export type Navegar = (r: Rota) => void;
 
 export default function App() {
   const { cfg, pronto, setVarios } = useSettings();
+  setValoresOcultos(cfg.ocultarValores);
   const { avisar } = useFeedback();
   const [rota, setRota] = useState<Rota>({ pagina: "inicio" });
   const [bloqueado, setBloqueado] = useState<boolean | null>(null);
@@ -237,6 +239,15 @@ export default function App() {
         <div className="marca">
           <div className="marca-icone" aria-hidden="true">B</div>
           <span className="marca-nome">Sistema Barbosa</span>
+          <button
+            className="btn-olho"
+            title={cfg.ocultarValores ? "Mostrar valores" : "Esconder valores"}
+            aria-label={cfg.ocultarValores ? "Mostrar valores" : "Esconder valores"}
+            aria-pressed={cfg.ocultarValores}
+            onClick={() => setVarios({ ocultarValores: !cfg.ocultarValores })}
+          >
+            <Icone nome={cfg.ocultarValores ? "olhoFechado" : "olho"} tamanho={18} />
+          </button>
         </div>
         <button className="busca-menu" onClick={() => setBusca(true)}>
           <Icone nome="busca" tamanho={17} />
@@ -264,7 +275,7 @@ export default function App() {
         </button>
       </nav>
 
-      <main className="conteudo">{pagina}</main>
+      <main className="conteudo" key={cfg.ocultarValores ? "ocultos" : "visiveis"}>{pagina}</main>
 
       <BuscaGlobal aberta={busca} fechar={() => setBusca(false)} navegar={navegar} />
 

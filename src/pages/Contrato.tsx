@@ -1,26 +1,34 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Navegar } from "../App";
-import { buscarVenda, Cliente, desfazerPagamento, excluirVenda, Parcela, VendaCompleta } from "../lib/db";
-import { apto, brl, brlCurto, data, hojeISO, mes, pct } from "../lib/format";
-import { nomeParcela, resumir } from "../lib/plano";
+import {
+  atualizarValoresPosObra, buscarVenda, Cliente, desfazerPagamento, enderecoCompleto, excluirParcelaAvulsa, excluirVenda, igpmDigitado,
+  Parcela, planoDaVenda, salvarIgpmDigitado, salvarPeriodoIncc, VendaCompleta,
+} from "../lib/db";
+import { apto, brl, brlCurto, data, hojeISO, lerNumero, mes, pct } from "../lib/format";
+import { calcularPosObra, IgpmDoMes, mesAnterior, mesSeguinte, nomeParcela, resumir } from "../lib/plano";
 import { useSettings } from "../lib/settings";
-import { Icone, mensagemErro, Switch, useFeedback } from "../components/ui";
+import { Icone, Modal, mensagemErro, Switch, useFeedback } from "../components/ui";
 import { FalhaCarregar } from "../components/telas";
 import { useComprovante } from "../components/comprovante";
-import { Modal } from "../components/ui";
-import { ListaAnexos, ModalAjuste, ModalAnexar, ModalPagamento } from "../components/pagamento";
-import { Correcao, correcaoDesde, mesBaseVenda, SERIES } from "../lib/indices";
+import { compradoresDa, ListaAnexos, ModalAjuste, ModalAnexar, ModalNovaParcela, ModalPagamento } from "../components/pagamento";
+import { atualizarIndice, mesBaseVenda, Periodo, SERIES, somaDoPeriodo, ultimoMes, valoresDoIndice } from "../lib/indices";
 
-type Aba = "proximas" | "pagas" | "todas";
+type Aba = "pagamentos" | "correcao" | "posobra" | "compradores" | "anexos" | "detalhes";
+type Filtro = "proximas" | "pagas" | "todas";
+
+const efetivo = (p: Parcela) => (p.pago_em ? (p.valor_pago ?? p.valor) : p.valor);
+const daEntrada = (p: Parcela) => p.tipo !== "financiamento" && p.tipo !== "posobra";
 
 export default function Contrato({ navegar, id }: { navegar: Navegar; id: number }) {
   const { cfg, set: setCfg } = useSettings();
   const { confirmar, avisar } = useFeedback();
   const [v, setV] = useState<VendaCompleta | null | undefined>(undefined);
-  const [aba, setAba] = useState<Aba>("proximas");
+  const [aba, setAba] = useState<Aba>("pagamentos");
+  const [filtro, setFiltro] = useState<Filtro>("proximas");
   const [documentos, setDocumentos] = useState(false);
   const [pagar, setPagar] = useState<Parcela | null>(null);
   const [ajustar, setAjustar] = useState<Parcela | null>(null);
+  const [novaParcela, setNovaParcela] = useState(false);
   const [anexarAberto, setAnexarAberto] = useState(false);
   const { gerar, gerando } = useComprovante();
   const comp = () => import("../lib/comprovantes");
@@ -31,15 +39,100 @@ export default function Contrato({ navegar, id }: { navegar: Navegar; id: number
     carregar();
   }, [carregar]);
 
-  // Correção do saldo pelo índice da venda (INCC, IPCA ou IGP-M), desde o mês da venda.
-  const [corr, setCorr] = useState<Correcao | null>(null);
+  // ----- Correção do saldo: período escolhido (ou automático) e soma simples dos meses -----
+  const [de, setDe] = useState("");
+  const [ate, setAte] = useState("");
+  const [periodo, setPeriodo] = useState<Periodo | null>(null);
+  const temIndice = !!v && !!SERIES[v.indice];
+
+  const periodoAutomatico = useCallback(async (venda: VendaCompleta) => {
+    const inicio = mesSeguinte(mesBaseVenda(venda) || hojeISO().slice(0, 7));
+    await atualizarIndice(venda.indice, inicio);
+    const ult = (await ultimoMes(venda.indice)) ?? inicio;
+    let fim = venda.entrega && venda.entrega < ult ? venda.entrega : ult;
+    if (fim < inicio) fim = inicio;
+    return { inicio, fim };
+  }, []);
+
   useEffect(() => {
-    setCorr(null);
     if (!v || !SERIES[v.indice]) return;
     let vivo = true;
-    correcaoDesde(v.indice, mesBaseVenda(v)).then((c) => vivo && setCorr(c)).catch(() => {});
+    (async () => {
+      const auto = await periodoAutomatico(v);
+      if (!vivo) return;
+      setDe(v.incc_de || auto.inicio);
+      setAte(v.incc_ate || auto.fim);
+    })().catch(() => {});
     return () => { vivo = false; };
-  }, [v?.id, v?.indice, v?.data_venda, v?.sinal_data]);
+  }, [v?.id, v?.indice, v?.incc_de, v?.incc_ate, v?.data_venda, v?.entrega, periodoAutomatico]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!v || !temIndice || !de || !ate) return;
+    let vivo = true;
+    somaDoPeriodo(v.indice, de, ate < de ? de : ate).then((p) => vivo && setPeriodo(p)).catch(() => {});
+    return () => { vivo = false; };
+  }, [v?.indice, de, ate, temIndice]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function mudarPeriodo(novoDe: string, novoAte: string) {
+    if (!v) return;
+    setDe(novoDe);
+    setAte(novoAte);
+    await salvarPeriodoIncc(v.id, novoDe, novoAte);
+  }
+  async function periodoAuto() {
+    if (!v) return;
+    await salvarPeriodoIncc(v.id, "", "");
+    const auto = await periodoAutomatico(v);
+    setDe(auto.inicio);
+    setAte(auto.fim);
+  }
+
+  // ----- Pós-obra: IGP-M do Banco Central (ou digitado) mês a mês -----
+  const [igpmBcb, setIgpmBcb] = useState<Map<string, number>>(new Map());
+  const [avisoIgpm, setAvisoIgpm] = useState<string | undefined>();
+  const posInicio = v ? v.pos_inicio || (v.entrega ? mesSeguinte(v.entrega) : "") : "";
+  useEffect(() => {
+    if (!v?.pos_obra || !posInicio) return;
+    let vivo = true;
+    valoresDoIndice("IGP-M", mesAnterior(posInicio), hojeISO().slice(0, 7))
+      .then(({ valores, aviso }) => {
+        if (!vivo) return;
+        setIgpmBcb(valores);
+        setAvisoIgpm(aviso);
+      })
+      .catch(() => {});
+    return () => { vivo = false; };
+  }, [v?.id, v?.pos_obra, posInicio]);
+
+  const pos = useMemo(() => {
+    if (!v?.pos_obra || !posInicio) return null;
+    const r = resumir(planoDaVenda(v));
+    if (!r.posObra) return null;
+    const digitado = igpmDigitado(v);
+    const igpm = (ref: string): IgpmDoMes | null =>
+      digitado[ref] !== undefined ? { valor: digitado[ref], fonte: "digitado" } : igpmBcb.has(ref) ? { valor: igpmBcb.get(ref)!, fonte: "bcb" } : null;
+    const pagos = new Map(v.parcelas.filter((p) => p.tipo === "posobra" && !p.avulsa && p.pago_em).map((p) => [p.numero, p.valor_pago ?? p.valor]));
+    const fatorIncc = temIndice && periodo ? 1 + periodo.soma / 100 : 1;
+    const base = Math.round(r.posObra * fatorIncc);
+    return { original: r.posObra, base, fatorIncc, ...calcularPosObra({ base, parcelas: v.pos_parcelas || 12, inicio: posInicio, juros: v.pos_juros ?? 1, igpm, pagos }) };
+  }, [v, igpmBcb, posInicio, periodo, temIndice]);
+
+  // Guarda nas parcelas os valores novos do pós-obra quando sai IGP-M/INCC novo.
+  const sincronizando = useRef(false);
+  useEffect(() => {
+    if (!v || !pos || sincronizando.current) return;
+    const mudou = new Map<number, number>();
+    for (const l of pos.linhas) {
+      if (l.pago) continue;
+      const p = v.parcelas.find((x) => x.tipo === "posobra" && !x.avulsa && x.numero === l.numero && !x.pago_em);
+      if (p && p.valor !== l.parcela) mudou.set(l.numero, l.parcela);
+    }
+    if (!mudou.size) return;
+    sincronizando.current = true;
+    atualizarValoresPosObra(v.id, mudou)
+      .then(() => carregar())
+      .finally(() => { sincronizando.current = false; });
+  }, [pos]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (erro) return <FalhaCarregar erro={erro} />;
   if (v === undefined) return null;
@@ -51,31 +144,31 @@ export default function Contrato({ navegar, id }: { navegar: Navegar; id: number
       </div>
     );
 
-  const r = resumir({
-    valor: v.valor, pctEntrada: v.pct_entrada, sinal: v.sinal, sinalData: v.sinal_data, qtdMensais: v.qtd_mensais,
-    mensal: v.mensal, diaPagamento: v.dia_pagamento, primeiraMensal: v.primeira_mensal,
-    intermediarias: v.intermediarias, chaves: v.chaves, temCorretagem: !!v.tem_corretagem, pctCorretagem: v.pct_corretagem, entrega: v.entrega,
-  });
-  const entradaParcelas = v.parcelas.filter((p) => p.tipo !== "financiamento");
-  const financiamento = v.parcelas.find((p) => p.tipo === "financiamento");
-  const efetivo = (p: Parcela) => (p.pago_em ? (p.valor_pago ?? p.valor) : p.valor);
+  const r = resumir(planoDaVenda(v));
+  const entradaParcelas = v.parcelas.filter(daEntrada);
   const pago = entradaParcelas.filter((p) => p.pago_em).reduce((a, p) => a + efetivo(p), 0);
   const plano = entradaParcelas.reduce((a, p) => a + efetivo(p), 0);
   const pctPago = plano ? Math.round((pago / plano) * 100) : 0;
   const hoje = hojeISO();
   const mesAtual = hoje.slice(0, 7);
-
-  let linhas: Parcela[];
-  if (aba === "pagas") linhas = entradaParcelas.filter((p) => p.pago_em);
-  else if (aba === "todas") linhas = v.parcelas;
-  else linhas = [...entradaParcelas.filter((p) => !p.pago_em).slice(0, 8), ...(financiamento ? [financiamento] : [])];
-
+  const pessoas = compradoresDa(v);
   const compradores = [v.comprador1, v.comprador2].filter(Boolean).join(" e ");
+  const atrasadas = v.parcelas.filter((p) => !p.pago_em && p.tipo !== "financiamento" && p.vencimento < hoje).length;
+
+  const abertas = v.parcelas.filter((p) => !p.pago_em && p.tipo !== "financiamento");
+  const financiamento = v.parcelas.find((p) => p.tipo === "financiamento");
+  let linhas: Parcela[];
+  if (filtro === "pagas") linhas = v.parcelas.filter((p) => p.pago_em);
+  else if (filtro === "todas") linhas = v.parcelas;
+  else linhas = [...abertas.slice(0, 10), ...(financiamento ? [financiamento] : [])];
+
+  const soma = temIndice && periodo ? periodo.soma : 0;
+  const saldoCorrigido = Math.round(r.saldoRemanescente * (1 + soma / 100));
 
   async function desfazer(p: Parcela) {
     const ok = await confirmar({
       titulo: "Desfazer pagamento?",
-      texto: `${nomeParcela(p.tipo, p.numero, p.total)} volta a ficar em aberto. Se esse pagamento recalculou outras parcelas, elas continuam com os valores novos: ajuste com "Editar" se precisar.`,
+      texto: `${nomeParcela(p.tipo, p.numero, p.total)} volta a ficar em aberto.`,
       confirmar: "Desfazer",
     });
     if (!ok) return;
@@ -87,13 +180,19 @@ export default function Contrato({ navegar, id }: { navegar: Navegar; id: number
       avisar(mensagemErro(e), true);
     }
   }
-  const anexosDa = (pid: number) => v.anexos.filter((a) => a.parcela_id === pid).length;
+
+  async function excluirAvulsa(p: Parcela) {
+    if (cfg.confirmarExcluir && !(await confirmar({ titulo: "Excluir esta parcela?", texto: `${nomeParcela(p.tipo, p.numero, p.total)} de ${brl(p.valor)}.`, confirmar: "Excluir", perigo: true }))) return;
+    await excluirParcelaAvulsa(p);
+    avisar("Parcela excluída");
+    carregar();
+  }
 
   async function excluir() {
     if (cfg.confirmarExcluir) {
       const ok = await confirmar({
         titulo: "Excluir esta venda?",
-        texto: `A venda ${v!.unidade} e todos os pagamentos dela serão apagados. Não dá pra desfazer.`,
+        texto: `${apto(v!.unidade)}, os pagamentos e os anexos serão apagados. Não dá pra desfazer.`,
         confirmar: "Excluir venda",
         perigo: true,
       });
@@ -104,187 +203,301 @@ export default function Contrato({ navegar, id }: { navegar: Navegar; id: number
     navegar({ pagina: "vendas" });
   }
 
+  async function mudarIgpm(ref: string, texto: string) {
+    const atual = igpmDigitado(v!);
+    const t = texto.trim();
+    if (!t) delete atual[ref];
+    else {
+      const n = lerNumero(t);
+      if (isNaN(n)) return;
+      atual[ref] = n;
+    }
+    await salvarIgpmDigitado(v!.id, atual);
+    carregar();
+  }
+
+  const abas: { id: Aba; rotulo: string; n?: number }[] = [
+    { id: "pagamentos", rotulo: "Pagamentos" },
+    ...(temIndice ? [{ id: "correcao" as Aba, rotulo: `Correção ${v.indice}` }] : []),
+    ...(v.pos_obra ? [{ id: "posobra" as Aba, rotulo: "Pós-obra" }] : []),
+    { id: "compradores", rotulo: "Compradores" },
+    { id: "anexos", rotulo: "Anexos", n: v.anexos.length },
+    { id: "detalhes", rotulo: "Detalhes" },
+  ];
+
   return (
     <div className="pagina">
-      <button className="voltar nao-imprimir" onClick={() => navegar({ pagina: "vendas" })}>← Vendas</button>
-      <div className="cabecalho" style={{ marginTop: -12 }}>
+      <div className="cabecalho">
         <div>
-          <p className="mudo" style={{ margin: 0 }}>{v.empreendimento || "Sem empreendimento"}</p>
-          <h1 className="titulo" style={{ marginTop: 4 }}>{apto(v.unidade)}</h1>
-          <p style={{ margin: "8px 0 0", color: "var(--texto2)" }}>{compradores || "Compradores não informados"}</p>
+          <button className="voltar nao-imprimir" onClick={() => navegar({ pagina: "vendas" })}>← Vendas</button>
+          <p className="sobretitulo">{v.empreendimento || "Sem empreendimento"}</p>
+          <h1 className="titulo">{apto(v.unidade)}</h1>
+          <div className="linha" style={{ gap: 8, marginTop: 8 }}>
+            <span style={{ color: "var(--texto2)" }}>{compradores || "Sem compradores"}</span>
+            {v.suite && <span className="chip">{v.suite === "com" ? "Com suíte" : "Sem suíte"}</span>}
+            {v.assinatura && <span className="chip">Assinatura {v.assinatura.toLowerCase()}</span>}
+            {!!v.pos_obra && <span className="chip ambar">Pós-obra</span>}
+            {atrasadas > 0 && <span className="chip vermelho">{atrasadas === 1 ? "1 atrasada" : `${atrasadas} atrasadas`}</span>}
+          </div>
         </div>
         <div className="linha nao-imprimir">
-          <button className="btn" onClick={() => navegar({ pagina: "nova", id: v.id })}><Icone nome="editar" tamanho={18} /> Editar ficha</button>
-          <button className="btn" onClick={() => setAnexarAberto(true)}><Icone nome="clipe" tamanho={18} /> Anexar</button>
-          <button className="btn btn-primario" onClick={() => setDocumentos(true)}>Comprovantes em PDF</button>
+          <button className="btn" onClick={() => navegar({ pagina: "nova", id: v.id })}><Icone nome="editar" tamanho={17} /> Editar</button>
+          <button className="btn" onClick={() => setAnexarAberto(true)}><Icone nome="clipe" tamanho={17} /> Anexar</button>
+          <button className="btn btn-primario" onClick={() => setDocumentos(true)}><Icone nome="pdf" tamanho={17} /> PDFs</button>
         </div>
       </div>
 
-      <section className="resumo" aria-label="Resumo do contrato">
+      <section className="resumo" aria-label="Resumo da venda">
         <div><p className="rotulo">Valor do imóvel</p><p className="valor">{brlCurto(v.valor)}</p></div>
         <div><p className="rotulo">Entrada · {pct(v.pct_entrada)}</p><p className="valor">{brlCurto(r.entrada)}</p></div>
         <div>
-          <p className="rotulo">Financiamento · {pct(100 - v.pct_entrada)}</p>
-          <p className="valor">{brlCurto(r.financiamento)}</p>
-          {corr && corr.meses > 0 && <p className="mudo pequeno" style={{ margin: "4px 0 0" }}>Corrigido: <b style={{ color: "var(--texto)" }}>{brlCurto(Math.round(r.financiamento * corr.fator))}</b></p>}
+          <p className="rotulo">Saldo remanescente · {pct(100 - v.pct_entrada)}</p>
+          <p className="valor">{brlCurto(r.saldoRemanescente)}</p>
+          {soma > 0 && <p className="sub">corrigido {brlCurto(saldoCorrigido)}</p>}
         </div>
-        <div><p className="rotulo">Corretagem{v.tem_corretagem ? ` · ${pct(v.pct_corretagem)}` : ""}</p><p className="valor">{v.tem_corretagem ? brlCurto(r.corretagem) : "—"}</p></div>
-      </section>
-
-      <section className="cartao-escuro" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 24 }}>
-        <div style={{ flex: "1 1 320px", display: "flex", flexDirection: "column", gap: 12 }}>
-          <p className="mudo pequeno" style={{ margin: 0 }}>Entrada paga até hoje</p>
-          <p className="serif num" style={{ margin: 0, fontSize: "2em" }}>
-            {brl(pago)} <span className="mudo" style={{ fontSize: "0.5em" }}>de {brl(plano)} · {pctPago}%</span>
-          </p>
-          <div className="barra" aria-hidden="true"><span style={{ width: `${pctPago}%` }} /></div>
-        </div>
-        <div className="linha" style={{ gap: 28 }}>
-          <div><p className="mudo pequeno" style={{ margin: 0 }}>Falta da entrada</p><p className="num" style={{ margin: "4px 0 0", fontWeight: 600 }}>{brl(plano - pago)}</p></div>
-          <div><p className="mudo pequeno" style={{ margin: 0 }}>Correção do saldo</p><p style={{ margin: "4px 0 0", fontWeight: 600 }}>{v.indice}{corr && corr.meses > 0 ? ` +${pct(corr.pct)}` : ""}</p></div>
-          <div><p className="mudo pequeno" style={{ margin: 0 }}>Previsão de entrega</p><p style={{ margin: "4px 0 0", fontWeight: 600, color: "var(--ambar)" }}>{mes(v.entrega)}</p></div>
+        <div>
+          <p className="rotulo">Comissão do corretor</p>
+          <p className="valor">{v.tem_corretagem ? brlCurto(r.corretagem) : "—"}</p>
+          {v.tem_corretagem ? <p className="sub">{pct(v.pct_corretagem)}{v.corretor ? ` · ${v.corretor}` : ""}</p> : null}
         </div>
       </section>
 
-      {r.diferenca !== 0 && (
-        <section className="aviso" role="status">
-          <span style={{ flexShrink: 0 }}><Icone nome="alerta" tamanho={22} traco={2} /></span>
-          <span className="pequeno">
-            <b>O plano não fecha com a entrada.</b> As parcelas somam {brl(r.plano)} e a entrada de {pct(v.pct_entrada)} é {brl(r.entrada)} (
-            {r.diferenca > 0 ? "sobram" : "faltam"} {brl(Math.abs(r.diferenca))}). Confira em <b>Editar ficha</b>.
+      <section className="progresso-entrada">
+        <div className="linha" style={{ justifyContent: "space-between", alignItems: "baseline" }}>
+          <span><span className="serif num" style={{ fontSize: "1.6em" }}>{brl(pago)}</span> <span className="mudo">de {brl(plano)} da entrada</span></span>
+          <span className="mudo">
+            {pctPago}% pago · falta {brl(Math.max(0, plano - pago))}{v.entrega ? ` · chaves (previsão) ${mes(v.entrega)}` : ""}
           </span>
+        </div>
+        <div className="barra clara" aria-hidden="true"><span style={{ width: `${pctPago}%` }} /></div>
+        {r.diferenca !== 0 && (
+          <p className="pequeno" style={{ margin: 0, color: "var(--ambar-escuro)" }}>
+            <Icone nome="alerta" tamanho={15} /> O plano {r.diferenca > 0 ? "passa" : "não chega"} na entrada por {brl(Math.abs(r.diferenca))}. Confira em Editar.
+          </p>
+        )}
+      </section>
+
+      <nav className="abas nao-imprimir" aria-label="Partes da venda">
+        {abas.map((a) => (
+          <button key={a.id} className={aba === a.id ? "ativo" : ""} aria-current={aba === a.id ? "page" : undefined} onClick={() => setAba(a.id)}>
+            {a.rotulo}{a.n ? <span className="contagem">{a.n}</span> : null}
+          </button>
+        ))}
+      </nav>
+
+      {aba === "pagamentos" && (
+        <section className="secao-aba">
+          <div className="linha" style={{ justifyContent: "space-between" }}>
+            <div className="pilulas" role="group" aria-label="Filtrar pagamentos">
+              {(["proximas", "pagas", "todas"] as Filtro[]).map((a) => (
+                <button key={a} className={filtro === a ? "pilula ativo" : "pilula"} aria-pressed={filtro === a} onClick={() => setFiltro(a)}>
+                  {{ proximas: "Próximas", pagas: "Pagas", todas: "Todas" }[a]}
+                </button>
+              ))}
+            </div>
+            <button className="btn" onClick={() => setNovaParcela(true)}><Icone nome="mais" tamanho={17} /> Nova parcela</button>
+          </div>
+          {linhas.length ? (
+            <div className="tabela">
+              {linhas.map((p) => {
+                const fin = p.tipo === "financiamento";
+                const atrasada = !p.pago_em && !fin && p.vencimento < hoje;
+                const doMes = !p.pago_em && !fin && p.vencimento.startsWith(mesAtual) && !atrasada;
+                const nAnexos = v.anexos.filter((a) => a.parcela_id === p.id).length;
+                const tag = fin
+                  ? { c: "tag-entrega", t: "Na entrega" }
+                  : p.pago_em && p.forma === "Antecipação"
+                    ? { c: "tag-pago", t: "Quitada" }
+                    : p.pago_em
+                      ? { c: "tag-pago", t: `Pago ${data(p.pago_em)}` }
+                      : atrasada
+                        ? { c: "tag-atrasada", t: "Atrasada" }
+                        : doMes
+                          ? { c: "tag-mes", t: `Dia ${Number(p.vencimento.slice(8))}` }
+                          : { c: "tag-futura", t: "A vencer" };
+                return (
+                  <div key={p.id} className="lin" style={{ gridTemplateColumns: "104px minmax(0,1fr) auto 120px 280px" }}>
+                    <span className="mudo num">{fin ? mes(p.vencimento) : data(p.vencimento)}</span>
+                    <span>
+                      {nomeParcela(p.tipo, p.numero, p.total)}
+                      {p.avulsa ? <span className="chip" style={{ marginLeft: 8 }}>extra</span> : null}
+                      {p.ajustada ? <span className="chip ambar" style={{ marginLeft: 8 }}>ajustada</span> : null}
+                      {nAnexos ? <span className="chip" style={{ marginLeft: 8 }} title="Comprovantes anexados"><Icone nome="clipe" tamanho={12} /> {nAnexos}</span> : null}
+                    </span>
+                    <span className="num direita" style={{ fontWeight: 500 }}>
+                      {brl(efetivo(p))}
+                      {p.pago_em && p.valor_pago !== null && p.valor_pago !== p.valor && p.forma !== "Antecipação" ? <span className="mudo pequeno" style={{ display: "block", fontWeight: 400 }}>previsto {brl(p.valor)}</span> : null}
+                    </span>
+                    <span><span className={`tag ${tag.c}`}>{tag.t}</span></span>
+                    <span className="nao-imprimir linha" style={{ justifyContent: "flex-end", flexWrap: "nowrap", gap: 12 }}>
+                      {!fin && p.pago_em && (
+                        <>
+                          {p.forma !== "Antecipação" && <button className="btn-link" disabled={gerando} onClick={() => gerar(async (em) => (await comp()).recibo(v!, p, em))}>Recibo</button>}
+                          <button className="btn-link" onClick={() => desfazer(p)}>Desfazer</button>
+                        </>
+                      )}
+                      {!fin && !p.pago_em && (
+                        <>
+                          {p.avulsa ? <button className="btn-link" onClick={() => excluirAvulsa(p)}>Excluir</button> : null}
+                          <button className="btn-link" onClick={() => setAjustar(p)}>Editar</button>
+                          <button className="btn btn-primario btn-mini" onClick={() => setPagar(p)}>Marcar como pago</button>
+                        </>
+                      )}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="vazio">{filtro === "pagas" ? "Nenhum pagamento marcado ainda." : "Tudo pago por aqui."}</div>
+          )}
         </section>
       )}
 
-      <section style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-        <h2 className="secao">Compradores</h2>
-        {v.compradores.some(Boolean) ? (
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))", gap: 16 }}>
-            {v.compradores.map((c, i) => c && <FichaComprador key={c.id} c={c} titulo={(i === 0 ? v.papel1 : v.papel2) || (i === 0 ? "Comprador" : "Cônjuge")} />)}
+      {aba === "correcao" && temIndice && (
+        <section className="secao-aba">
+          <div className="linha" style={{ alignItems: "flex-end", gap: 12 }}>
+            <label className="campo compacto">De<input type="month" value={de} onChange={(e) => e.target.value && mudarPeriodo(e.target.value, ate < e.target.value ? e.target.value : ate)} /></label>
+            <label className="campo compacto">Até<input type="month" value={ate} onChange={(e) => e.target.value && mudarPeriodo(de, e.target.value)} /></label>
+            <button className="btn" onClick={periodoAuto} disabled={!v.incc_de && !v.incc_ate}>Automático</button>
+            <span className="mudo pequeno" style={{ marginLeft: "auto" }}>Soma simples de todos os meses do período.</span>
           </div>
-        ) : (
-          <div className="vazio">Nenhum comprador informado. Use <b>Editar ficha</b>.</div>
-        )}
-      </section>
 
-      <section style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-        <h2 className="secao">Unidade e negociação</h2>
-        <dl className="ficha-dados" style={{ margin: 0 }}>
-          <Dado rotulo="Número apto." valor={v.unidade} />
-          <Dado rotulo="Andar" valor={v.andar} />
-          <Dado rotulo="Área privativa" valor={v.area ? `${String(v.area).replace(".", ",")} m²` : ""} />
-          <Dado rotulo="Vagas de garagem" valor={v.vagas ? `${v.vagas} · ${v.vagas_cobertura === "descoberta" ? "sem cobertura" : "com cobertura"}` : ""} />
-          <Dado rotulo="Data da venda" valor={v.data_venda ? data(v.data_venda) : ""} />
-          <Dado rotulo="Banco do financiamento" valor={v.banco} />
-          <Dado rotulo="Corretor" valor={v.corretor} />
-          <Dado rotulo="Mensais" valor={v.qtd_mensais ? `${v.qtd_mensais}× ${brl(v.mensal)} · todo dia ${v.dia_pagamento}` : ""} />
-          <Dado rotulo="Parcela das chaves" valor={v.chaves ? brl(v.chaves) : ""} />
-          <Dado rotulo="Previsão de entrega das chaves" valor={v.entrega ? mes(v.entrega) : ""} />
-        </dl>
-      </section>
-
-      <section style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-        <div className="cabecalho" style={{ alignItems: "center" }}>
-          <h2 className="secao">Pagamentos</h2>
-          <div className="pilulas nao-imprimir" role="group" aria-label="Filtrar pagamentos">
-            {(["proximas", "pagas", "todas"] as Aba[]).map((a) => (
-              <button key={a} className={aba === a ? "pilula ativo" : "pilula"} aria-pressed={aba === a} onClick={() => setAba(a)}>
-                {{ proximas: "Próximas", pagas: "Pagas", todas: "Todas" }[a]}
-              </button>
-            ))}
+          <div className="resumo">
+            <div><p className="rotulo">{v.indice} do período</p><p className="valor">{periodo ? `${periodo.soma.toFixed(2).replace(".", ",")}%` : "…"}</p>{periodo && <p className="sub">{periodo.divulgados} de {periodo.meses.length} meses divulgados</p>}</div>
+            <div><p className="rotulo">Saldo remanescente</p><p className="valor">{brlCurto(r.saldoRemanescente)}</p></div>
+            <div><p className="rotulo">Correção</p><p className="valor">+{brlCurto(saldoCorrigido - r.saldoRemanescente)}</p></div>
+            <div><p className="rotulo">Saldo corrigido</p><p className="valor" style={{ color: "var(--ambar-escuro)" }}>{brlCurto(saldoCorrigido)}</p></div>
           </div>
-        </div>
-        {linhas.length ? (
-          <div className="tabela">
-            {linhas.map((p) => {
-              const fin = p.tipo === "financiamento";
-              const atrasada = !p.pago_em && !fin && p.vencimento < hoje;
-              const doMes = !p.pago_em && !fin && p.vencimento.startsWith(mesAtual) && !atrasada;
-              const tag = fin
-                ? { c: "tag-entrega", t: "Na entrega" }
-                : p.pago_em && p.forma === "Antecipação"
-                  ? { c: "tag-pago", t: "Quitada (antecipação)" }
-                  : p.pago_em
-                  ? { c: "tag-pago", t: `Pago em ${data(p.pago_em)}` }
-                  : atrasada
-                    ? { c: "tag-atrasada", t: "Atrasada" }
-                    : doMes
-                      ? { c: "tag-mes", t: `Vence dia ${Number(p.vencimento.slice(8))}` }
-                      : { c: "tag-futura", t: "A vencer" };
-              return (
-                <div key={p.id} className="lin" style={{ gridTemplateColumns: "110px minmax(0,1fr) auto auto auto" }}>
-                  <span className="mudo num">{fin ? mes(p.vencimento) : data(p.vencimento)}</span>
-                  <span>
-                    {nomeParcela(p.tipo, p.numero, p.total)}
-                    {p.ajustada ? <span className="chip ambar" style={{ marginLeft: 8 }}>ajustada</span> : null}
-                    {anexosDa(p.id) ? <span className="chip" style={{ marginLeft: 8 }} title="Comprovantes anexados"><Icone nome="clipe" tamanho={12} /> {anexosDa(p.id)}</span> : null}
-                    {p.pago_em && p.forma && p.forma !== "Antecipação" ? <span className="mudo pequeno"> · {p.forma}</span> : null}
-                  </span>
-                  <span className="num direita" style={{ fontWeight: 500 }}>
-                    {brl(efetivo(p))}
-                    {p.pago_em && p.valor_pago !== null && p.valor_pago !== p.valor && p.forma !== "Antecipação" ? <span className="mudo pequeno" style={{ display: "block", fontWeight: 400 }}>previsto {brl(p.valor)}</span> : null}
-                  </span>
-                  <span className={`tag ${tag.c}`}>{tag.t}</span>
-                  <span className="nao-imprimir" style={{ minWidth: 200, textAlign: "right" }}>
-                    {!fin && p.pago_em && (
-                      <span className="linha" style={{ justifyContent: "flex-end", flexWrap: "nowrap", gap: 12 }}>
-                        {p.forma !== "Antecipação" && <button className="btn" style={{ minHeight: 38 }} disabled={gerando} onClick={() => gerar(async (em) => (await comp()).recibo(v!, p, em))}>Recibo</button>}
-                        <button className="btn-link" onClick={() => desfazer(p)}>Desfazer</button>
-                      </span>
-                    )}
-                    {!fin && !p.pago_em && (
-                      <span className="linha" style={{ justifyContent: "flex-end", flexWrap: "nowrap", gap: 12 }}>
-                        <button className="btn-link" onClick={() => setAjustar(p)}>Editar</button>
-                        <button className="btn btn-primario btn-mini" onClick={() => setPagar(p)}>Marcar como pago</button>
-                      </span>
-                    )}
-                  </span>
+          {periodo?.aviso && <p className="nota">{periodo.aviso}</p>}
+
+          {periodo && periodo.meses.length > 0 && (
+            <div className="grade-meses">
+              {periodo.meses.map((m) => (
+                <div key={m.mes} className={m.valor === null ? "mes vazio-mes" : "mes"}>
+                  <span className="mudo pequeno">{mes(m.mes)}</span>
+                  <span className="num">{m.valor === null ? "a divulgar" : `${m.valor.toFixed(2).replace(".", ",")}%`}</span>
                 </div>
-              );
-            })}
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
+      {aba === "posobra" && (
+        <section className="secao-aba">
+          {pos ? (
+            <>
+              <div className="resumo">
+                <div><p className="rotulo">Valor parcelado</p><p className="valor">{brlCurto(pos.original)}</p>{pos.fatorIncc !== 1 && <p className="sub">com {v.indice}: {brlCurto(pos.base)}</p>}</div>
+                <div><p className="rotulo">Parcelas</p><p className="valor">{v.pos_parcelas}×</p><p className="sub">a partir de {mes(posInicio)}</p></div>
+                <div><p className="rotulo">Correção</p><p className="valor">{pct(v.pos_juros ?? 1)} + IGP-M</p><p className="sub">ao mês · IGP-M negativo conta zero</p></div>
+                <div><p className="rotulo">Total corrigido</p><p className="valor">{brlCurto(pos.total)}</p><p className="sub" style={{ color: "var(--ambar-escuro)" }}>diferença +{brlCurto(pos.total - pos.original)}</p></div>
+              </div>
+              {avisoIgpm && <p className="nota">{avisoIgpm}</p>}
+              <div className="tabela">
+                <div className="lin cab" style={{ gridTemplateColumns: "60px 110px 150px 90px minmax(0,1fr) minmax(0,1fr) 120px" }}>
+                  <span>Nº</span><span>Vencimento</span><span>IGP-M (mês anterior)</span><span>Taxa</span><span className="direita">Correção</span><span className="direita">Parcela</span><span />
+                </div>
+                {pos.linhas.map((l) => (
+                  <div key={l.numero} className="lin" style={{ gridTemplateColumns: "60px 110px 150px 90px minmax(0,1fr) minmax(0,1fr) 120px" }}>
+                    <span className="mudo">{l.numero}</span>
+                    <span className="num">{mes(l.mes)}</span>
+                    <span>
+                      <input
+                        className="entrada mini num"
+                        aria-label={`IGP-M de ${mes(l.referencia)}`}
+                        defaultValue={l.fonte === "digitado" && l.igpm !== null ? String(l.igpm).replace(".", ",") : ""}
+                        placeholder={l.fonte === "bcb" && l.igpm !== null ? `${String(l.igpm).replace(".", ",")}%` : "a divulgar"}
+                        onBlur={(e) => {
+                          const atual = l.fonte === "digitado" && l.igpm !== null ? String(l.igpm).replace(".", ",") : "";
+                          if (e.target.value.trim() !== atual) mudarIgpm(l.referencia, e.target.value);
+                        }}
+                        disabled={l.pago}
+                      />
+                    </span>
+                    <span className="num">{l.taxa.toFixed(2).replace(".", ",")}%</span>
+                    <span className="num direita">{brl(l.correcao)}</span>
+                    <span className="num direita" style={{ fontWeight: 600 }}>{brl(l.parcela)}</span>
+                    <span className="direita">{l.pago ? <span className="tag tag-pago">Paga</span> : l.fonte === "a divulgar" ? <span className="tag tag-futura">Estimada</span> : <span className="tag tag-mes">Corrigida</span>}</span>
+                  </div>
+                ))}
+              </div>
+              <p className="nota">Em branco, o IGP-M vem do Banco Central. Digite para usar outro valor; apague para voltar ao automático.</p>
+            </>
+          ) : (
+            <div className="vazio">Defina a previsão das chaves ou a 1ª parcela do pós-obra em Editar.</div>
+          )}
+        </section>
+      )}
+
+      {aba === "compradores" && (
+        <section className="secao-aba">
+          {v.compradores.some(Boolean) ? (
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))", gap: 16 }}>
+              {v.compradores.map((c, i) => c && <FichaComprador key={c.id} c={c} titulo={(i === 0 ? v.papel1 : v.papel2) || (i === 0 ? "Comprador" : "Cônjuge")} abrir={() => navegar({ pagina: "pastas", caminho: ["clientes", String(c.id)] })} />)}
+            </div>
+          ) : (
+            <div className="vazio">Nenhum comprador informado. Use Editar.</div>
+          )}
+        </section>
+      )}
+
+      {aba === "anexos" && (
+        <section className="secao-aba">
+          <div className="linha" style={{ justifyContent: "flex-end" }}>
+            <button className="btn" onClick={() => setAnexarAberto(true)}><Icone nome="clipe" tamanho={17} /> Anexar arquivo</button>
           </div>
-        ) : (
-          <div className="vazio">{aba === "pagas" ? "Nenhum pagamento marcado ainda." : "Tudo pago por aqui."}</div>
-        )}
-        {financiamento && (
-          <p className="mudo pequeno" style={{ margin: 0 }}>
-            O saldo de {brl(financiamento.valor)} é financiado na entrega
-            {v.indice !== "Sem correção" ? ` e corrigido pelo ${v.indice} até lá` : ""}.
-            {corr && corr.meses > 0 && (
-              <>
-                {" "}Com o {corr.indice} de {mes(corr.de)} a {mes(corr.ate)} (+{pct(corr.pct)}), hoje ele está em <b style={{ color: "var(--texto)" }}>{brl(Math.round(financiamento.valor * corr.fator))}</b>.
-              </>
-            )}
-            {corr && corr.meses === 0 && !corr.aviso && <> O {corr.indice} dos meses depois da venda ainda não foi divulgado.</>}
-            {corr?.aviso && <> {corr.aviso}</>}
-          </p>
-        )}
-        <div className="cabecalho" style={{ alignItems: "center", marginTop: 12 }}>
-          <h2 className="secao">Anexos</h2>
-          <button className="btn nao-imprimir" onClick={() => setAnexarAberto(true)}><Icone nome="clipe" tamanho={18} /> Anexar arquivo</button>
-        </div>
-        {v.anexos.length ? (
-          <ListaAnexos anexos={v.anexos} parcelas={v.parcelas} aoMudar={carregar} />
-        ) : (
-          <div className="vazio" style={{ padding: 22 }}>Nenhum arquivo anexado. Se quiser, guarde aqui o contrato assinado, documentos e comprovantes.</div>
-        )}
-        {v.observacoes && (
-          <div className="cartao">
-            <h3 className="grupo">Observações</h3>
-            <p style={{ margin: 0, whiteSpace: "pre-wrap", color: "var(--texto2)" }}>{v.observacoes}</p>
+          {v.anexos.length ? (
+            <ListaAnexos anexos={v.anexos} parcelas={v.parcelas} pessoas={pessoas} aoMudar={carregar} />
+          ) : (
+            <div className="vazio">Nenhum arquivo. Guarde aqui o contrato assinado, documentos e comprovantes.</div>
+          )}
+        </section>
+      )}
+
+      {aba === "detalhes" && (
+        <section className="secao-aba">
+          <dl className="ficha-dados" style={{ margin: 0 }}>
+            <Dado rotulo="Número apto." valor={v.unidade} />
+            <Dado rotulo="Andar" valor={v.andar} />
+            <Dado rotulo="Suíte" valor={v.suite === "com" ? "Com suíte" : v.suite === "sem" ? "Sem suíte" : ""} />
+            <Dado rotulo="Área privativa" valor={v.area ? `${String(v.area).replace(".", ",")} m²` : ""} />
+            <Dado rotulo="Vagas" valor={v.vagas ? `${v.vagas} · ${v.vagas_cobertura === "descoberta" ? "descoberta" : "coberta"}` : ""} />
+            <Dado rotulo="Assinatura" valor={v.assinatura} />
+            <Dado rotulo="Data da venda" valor={v.data_venda ? data(v.data_venda) : ""} />
+            <Dado rotulo="Previsão das chaves" valor={v.entrega ? mes(v.entrega) : ""} />
+            <Dado rotulo="Mensais" valor={v.qtd_mensais ? `${v.qtd_mensais}× ${brl(v.mensal)} · dia ${v.dia_pagamento}` : ""} />
+            <Dado rotulo="Parcela das chaves" valor={v.chaves ? brl(v.chaves) : ""} />
+            <Dado rotulo="Saldo remanescente" valor={brl(r.saldoRemanescente)} />
+            <Dado rotulo="Pós-obra" valor={v.pos_obra ? `${brl(r.posObra)} em ${v.pos_parcelas}×` : ""} />
+            <Dado rotulo="Financiamento" valor={r.financiamento ? brl(r.financiamento) : ""} />
+            <Dado rotulo="Banco" valor={v.banco} />
+            <Dado rotulo="Correção do saldo" valor={v.indice} />
+            <Dado rotulo="Corretor" valor={v.corretor} />
+            <Dado rotulo="Comissão do corretor" valor={v.tem_corretagem ? `${brl(r.corretagem)} (${pct(v.pct_corretagem)})` : "Sem corretagem"} />
+          </dl>
+          {v.observacoes && (
+            <div className="cartao">
+              <p className="rotulo-pequeno">Observações</p>
+              <p style={{ margin: 0, whiteSpace: "pre-wrap", color: "var(--texto2)" }}>{v.observacoes}</p>
+            </div>
+          )}
+          <div className="perigo-box nao-imprimir">
+            <span><b style={{ color: "var(--vermelho)" }}>Excluir venda</b><br /><span className="mudo pequeno">Apaga a ficha, os pagamentos e os anexos.</span></span>
+            <button className="btn btn-perigo" onClick={excluir}><Icone nome="lixo" tamanho={17} /> Excluir…</button>
           </div>
-        )}
-      </section>
+        </section>
+      )}
 
       {documentos && (
-        <Modal titulo="Comprovantes em PDF" aoFechar={() => setDocumentos(false)}>
-          <p className="mudo" style={{ margin: 0 }}>Os arquivos ficam em Documentos › Sistema Barbosa › Comprovantes e abrem sozinhos. O recibo de cada parcela paga está na lista de pagamentos.</p>
+        <Modal titulo="PDFs da venda" aoFechar={() => setDocumentos(false)}>
           {[
-            { t: "Espelho da venda", d: "Ficha completa: compradores, unidade, valores, plano da entrada e cronograma, com espaço para assinaturas.", f: () => gerar(async (em) => (await comp()).espelho(v, em)) },
-            { t: "Extrato de pagamentos", d: "O que foi pago, o que está em aberto e o que está atrasado, com os totais.", f: () => gerar(async () => (await comp()).extrato(v)) },
+            { t: "Espelho da venda", d: "Ficha completa com plano e cronograma, para assinar.", f: () => gerar(async (em) => (await comp()).espelho(v, em)) },
+            { t: "Extrato de pagamentos", d: "Pago, em aberto e atrasado, com os totais.", f: () => gerar(async () => (await comp()).extrato(v)) },
             {
               t: "Declaração de quitação da entrada",
-              d: pago >= plano && plano > 0 ? "Declara que toda a entrada foi paga e informa o saldo a financiar." : "Fica disponível quando todas as parcelas da entrada estiverem pagas.",
+              d: pago >= plano && plano > 0 ? "Declara que toda a entrada foi paga." : "Disponível quando a entrada estiver toda paga.",
               f: () => gerar(async (em) => (await comp()).quitacao(v, em)),
               off: !(pago >= plano && plano > 0),
             },
@@ -296,22 +509,17 @@ export default function Contrato({ navegar, id }: { navegar: Navegar; id: number
             </button>
           ))}
           <label className="linha" style={{ gap: 10, justifyContent: "space-between", padding: "4px 2px" }}>
-            <span>Mostrar a corretagem nos PDFs</span>
-            <Switch rotulo="Mostrar a corretagem nos PDFs" ligado={cfg.corretagemNoPdf} aoMudar={(x) => setCfg("corretagemNoPdf", x)} />
+            <span>Mostrar a comissão do corretor nos PDFs</span>
+            <Switch rotulo="Mostrar a comissão do corretor nos PDFs" ligado={cfg.corretagemNoPdf} aoMudar={(x) => setCfg("corretagemNoPdf", x)} />
           </label>
           {gerando && <p className="mudo pequeno" style={{ margin: 0 }}>Gerando o PDF…</p>}
-          <div className="acoes"><button className="btn" onClick={() => setDocumentos(false)}>Fechar</button></div>
         </Modal>
       )}
 
       {pagar && <ModalPagamento venda={v} parcela={pagar} fechar={() => setPagar(null)} aoSalvar={carregar} />}
       {ajustar && <ModalAjuste venda={v} parcela={ajustar} fechar={() => setAjustar(null)} aoSalvar={carregar} />}
+      {novaParcela && <ModalNovaParcela venda={v} fechar={() => setNovaParcela(false)} aoSalvar={carregar} />}
       {anexarAberto && <ModalAnexar venda={v} fechar={() => setAnexarAberto(false)} aoSalvar={carregar} />}
-
-      <div className="perigo-box nao-imprimir">
-        <span><b style={{ color: "var(--vermelho)" }}>Excluir venda</b><br /><span className="mudo pequeno">Apaga a ficha, os pagamentos e os anexos.</span></span>
-        <button className="btn btn-perigo" onClick={excluir}><Icone nome="lixo" tamanho={18} /> Excluir…</button>
-      </div>
     </div>
   );
 }
@@ -325,24 +533,24 @@ function Dado({ rotulo, valor }: { rotulo: string; valor?: string | null }) {
   );
 }
 
-function FichaComprador({ c, titulo }: { c: Cliente; titulo: string }) {
-  const endereco = [c.endereco, c.bairro, [c.cidade, c.uf].filter(Boolean).join("/"), c.cep].filter(Boolean).join(" · ");
+function FichaComprador({ c, titulo, abrir }: { c: Cliente; titulo: string; abrir: () => void }) {
   return (
     <div className="cartao" style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-      <span className="mudo pequeno">{titulo}</span>
+      <div className="linha" style={{ justifyContent: "space-between" }}>
+        <span className="mudo pequeno">{titulo}</span>
+        <button className="btn-link pequeno" onClick={abrir}>Abrir pasta</button>
+      </div>
       <span className="serif" style={{ fontSize: "1.25em" }}>{c.nome}</span>
       <dl className="ficha-dados" style={{ margin: "8px 0 0", gridTemplateColumns: "repeat(2, minmax(0,1fr))" }}>
         <Dado rotulo="CPF" valor={c.cpf} />
         <Dado rotulo="RG" valor={c.rg} />
-        <Dado rotulo="Nascimento" valor={c.nascimento ? data(c.nascimento) : ""} />
-        <Dado rotulo="Estado civil" valor={c.estado_civil} />
-        <Dado rotulo="Profissão" valor={c.profissao} />
-        <Dado rotulo="Nacionalidade" valor={c.nacionalidade} />
         <Dado rotulo="Telefone" valor={c.telefone} />
         <Dado rotulo="E-mail" valor={c.email} />
+        <Dado rotulo="Estado civil" valor={c.estado_civil} />
+        <Dado rotulo="Profissão" valor={c.profissao} />
       </dl>
       <dl className="ficha-dados" style={{ margin: 0, gridTemplateColumns: "1fr" }}>
-        <Dado rotulo="Endereço" valor={endereco} />
+        <Dado rotulo="Endereço" valor={[enderecoCompleto(c), c.cep].filter(Boolean).join(" · ")} />
       </dl>
     </div>
   );

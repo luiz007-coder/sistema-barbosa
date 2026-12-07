@@ -560,3 +560,120 @@ h3.grupo { margin: 0 0 4px; font-size: 1em; font-weight: 600; }
 .marca { gap: 8px; padding-left: 6px; }
 .marca .marca-nome { font-size: 1.02em; }
 .marca .btn-olho { width: 28px; height: 28px; }
+
+/* =====================================================================
+   0.4.0 · Visual mais limpo
+   Menos caixas e bordas, títulos menores, campos mais baixos, abas.
+   ===================================================================== */
+:root { --ambar-escuro: #9a6200; --raio: 14px; }
+:root[data-tema="escuro"] { --ambar-escuro: #f5c46a; }
+
+/* Estrutura */
+.pagina { gap: 24px; padding-top: 36px; }
+.cabecalho { align-items: flex-end; }
+h1.titulo { font-size: 1.95em; line-height: 1.15; }
+.contagem-titulo { font-family: var(--sans); font-size: 0.42em; font-weight: 600; color: var(--mudo); background: var(--ativo); border-radius: 999px; padding: 4px 10px; vertical-align: middle; margin-left: 6px; letter-spacing: 0; }
+.sobretitulo { margin: 10px 0 2px; color: var(--mudo); font-size: 0.9em; }
+.voltar { display: block; margin-bottom: 6px; }
+.nota { margin: 0; color: var(--mudo); font-size: 0.85em; }
+.dica { font-size: 0.8em; font-weight: 400; color: var(--mudo); }
+.dica.erro { color: var(--vermelho); }
+.btn-link.dica { align-self: flex-start; text-decoration: underline; }
+.rotulo-pequeno { margin: 0 0 6px; font-size: 0.75em; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--mudo); }
+
+/* Menu lateral mais leve */
+.nav-item { min-height: 40px; border-radius: 9px; font-size: 0.95em; }
+.nav-nova { min-height: 42px; border-radius: 10px; }
+
+/* Botões e campos um pouco mais baixos */
+.btn { min-height: 40px; padding: 0 14px; border-radius: 9px; font-size: 0.95em; }
+.btn-grande { min-height: 50px; font-size: 1.02em; }
+.btn-icone { width: 40px; }
+.entrada, .campo input, .campo select, .campo textarea, select.entrada { min-height: 44px; border-radius: 9px; font-size: 1rem; }
+.campo { gap: 5px; font-size: 0.86em; }
+.campo .grande { font-size: 1.25rem; }
+.pilula { min-height: 36px; padding: 0 14px; font-size: 0.92em; }
+.segmentado button { min-height: 36px; }
+.busca { min-height: 42px; border-radius: 10px; }
+.busca input { min-height: 40px; }
+.barra-filtros { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.barra-filtros .busca { flex: 1 1 280px; max-width: 520px; }
+.barra-filtros .pilulas { margin-left: auto; }
+
+/* Resumo: números grandes sem grade pesada */
+.resumo { border: 0; background: transparent; border-radius: 0; gap: 12px; overflow: visible; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
+.resumo > div { background: var(--superficie); border: 1px solid var(--borda); border-radius: var(--raio); padding: 16px 18px; border-right: 1px solid var(--borda); }
+.resumo > div:last-child { border-right: 1px solid var(--borda); }
+.resumo .rotulo { font-size: 0.8em; }
+.resumo .valor { font-size: 1.5em; margin-top: 6px; }
+.resumo .sub { margin: 4px 0 0; color: var(--mudo); font-size: 0.8em; }
+
+/* Progresso da entrada (tela da venda) */
+.progresso-entrada { display: flex; flex-direction: column; gap: 10px; padding: 18px 20px; border: 1px solid var(--borda); border-radius: var(--raio); background: var(--superficie); }
+.barra.fina { height: 6px; }
+
+/* Abas */
+.abas { display: flex; gap: 4px; border-bottom: 1px solid var(--borda); overflow-x: auto; }
+.abas button { background: none; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; padding: 10px 14px; color: var(--mudo); font-weight: 500; white-space: nowrap; display: inline-flex; align-items: center; gap: 8px; }
+.abas button:hover { color: var(--texto); }
+.abas button.ativo { color: var(--texto); border-bottom-color: var(--ambar); }
+.abas .contagem { font-size: 0.75em; background: var(--ativo); color: var(--texto2); border-radius: 999px; padding: 1px 8px; }
+.secao-aba { display: flex; flex-direction: column; gap: 16px; }
+
+/* Listas mais leves */
+.tabela { border-top: 0; background: var(--superficie); border: 1px solid var(--borda); border-radius: var(--raio); overflow: hidden; }
+.tabela .lin, .tabela .cab { padding: 11px 16px; }
+.tabela .lin:last-child { border-bottom: 0; }
+.tabela .lin.cab { font-size: 0.74em; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--mudo); background: var(--sidebar); }
+.tabela2 .cab { background: transparent; border-bottom: 1px solid var(--borda); }
+.tabela2 .lin { border-top: 0; border-bottom: 1px solid var(--borda); }
+.tabela2 .lin:last-child { border-bottom: 0; }
+.tabela2 .lin .nome { font-weight: 600; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tabela2 .lin .sub { display: block; font-size: 0.82em; color: var(--mudo); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tag { padding: 3px 10px; font-size: 0.76em; }
+.entrada.mini { min-height: 34px; width: 110px; padding: 0 8px; font-size: 0.92rem; }
+.vazio { padding: 32px 20px; border-style: solid; border-color: var(--borda); background: var(--superficie); }
+
+/* Meses do índice */
+.grade-meses { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; }
+.grade-meses .mes { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid var(--borda); border-radius: 10px; background: var(--superficie); }
+.grade-meses .vazio-mes { background: transparent; border-style: dashed; color: var(--mudo); }
+
+/* Ficha da venda */
+.ficha-layout { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; }
+.ficha { flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+.ficha-resumo { flex: 1 1 300px; max-width: 380px; display: flex; flex-direction: column; gap: 12px; position: sticky; top: 20px; }
+.bloco { display: flex; flex-direction: column; gap: 14px; padding: 20px 22px; border: 1px solid var(--borda); border-radius: var(--raio); background: var(--superficie); }
+.bloco-titulo { margin: 0; font-family: var(--sans); font-size: 0.76em; font-weight: 600; letter-spacing: 0.07em; text-transform: uppercase; color: var(--mudo); }
+.bloco-topo { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.bloco .grade-4 { gap: 12px; }
+.valor-fixo { min-height: 44px; display: flex; align-items: center; gap: 6px; padding: 0 12px; border-radius: 9px; background: var(--bg); font-size: 1rem; font-weight: 500; color: var(--texto); }
+.intermediarias { display: flex; flex-direction: column; gap: 8px; }
+.intermediarias .btn-link { align-self: flex-start; font-weight: 500; }
+.comprador { border: 0; padding: 0; background: transparent; gap: 12px; }
+.comprador + .comprador { padding-top: 16px; border-top: 1px solid var(--borda); }
+.comprador-topo { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-weight: 600; }
+.cartao-escuro { border-radius: var(--raio); padding: 22px; }
+.ok, .aviso { border-radius: 12px; padding: 12px 14px; }
+
+/* Empreendimentos */
+.grade-cartoes { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: 14px; }
+.emp-cartao { border-radius: var(--raio); gap: 12px; }
+.emp-tipos { display: flex; flex-direction: column; gap: 10px; }
+.emp-tipos .barra { margin-top: 5px; }
+
+/* Estilo da letra */
+.estilos-letra { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; padding-top: 6px; }
+.estilo { display: flex; align-items: center; gap: 14px; padding: 12px 14px; border: 1px solid var(--borda); border-radius: 12px; background: var(--superficie); text-align: left; color: var(--texto); }
+.estilo:hover { border-color: var(--borda-forte); }
+.estilo.ativo { border-color: var(--ambar); box-shadow: 0 0 0 1px var(--ambar); }
+.estilo .amostra { width: 46px; height: 46px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; border-radius: 10px; background: var(--bg); font-size: 1.5em; }
+
+/* Telas largas: os grupos de 4 colunas viram 2 em janelas estreitas */
+@media (max-width: 900px) {
+  .grade-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .grade-4 .span-3 { grid-column: span 2; }
+  .ficha-resumo { position: static; max-width: none; }
+}
+.modal { padding: 22px 26px; gap: 14px; }
+.modal .separador { margin: 2px 0; }

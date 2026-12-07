@@ -8,7 +8,7 @@ import { isPermissionGranted, requestPermission, sendNotification } from "@tauri
 import { relaunch } from "@tauri-apps/plugin-process";
 import { contagens, exportarTudo, importarTudo, lancamentosCSV } from "../lib/db";
 import { bytes, dataHora, hojeISO } from "../lib/format";
-import { Configuracoes as Cfg, hashSenha, useSettings } from "../lib/settings";
+import { Configuracoes as Cfg, ESTILOS_LETRA, EstiloLetra, hashSenha, useSettings } from "../lib/settings";
 import { apagarTudo, BackupInfo, fazerBackup, listarBackups, restaurarBackup } from "../lib/servicos";
 import { AUTOR, PLANILHA_PROBLEMAS_CHAVE, PLANILHA_PROBLEMAS_URL } from "../config";
 import { Icone, Modal, mensagemErro, Opcao, Segmentado, Switch, useFeedback } from "../components/ui";
@@ -326,6 +326,24 @@ function Aparencia() {
             aoMudar={(v) => set("tamanhoLetra", v)}
           />
         </Opcao>
+      </Grupo>
+      <Grupo titulo="Estilo da letra">
+        <div className="estilos-letra" role="radiogroup" aria-label="Estilo da letra">
+          {(Object.keys(ESTILOS_LETRA) as EstiloLetra[]).map((k) => {
+            const e = ESTILOS_LETRA[k];
+            return (
+              <button key={k} type="button" role="radio" aria-checked={cfg.fonte === k} className={cfg.fonte === k ? "estilo ativo" : "estilo"} onClick={() => set("fonte", k)}>
+                <span className="amostra" style={{ fontFamily: e.titulo }}>Aa</span>
+                <span style={{ fontFamily: e.texto, minWidth: 0 }}>
+                  <b style={{ fontFamily: e.titulo, fontWeight: 500 }}>{e.nome}</b>
+                  <span className="mudo pequeno" style={{ display: "block" }}>{e.desc}</span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </Grupo>
+      <Grupo titulo="Conforto">
         <Opcao titulo="Alto contraste" desc="Cores mais fortes, mais fácil de ler">
           <Switch rotulo="Alto contraste" ligado={cfg.altoContraste} aoMudar={(v) => set("altoContraste", v)} />
         </Opcao>

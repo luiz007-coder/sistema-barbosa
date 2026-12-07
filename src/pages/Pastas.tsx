@@ -4,14 +4,14 @@ import { openPath } from "@tauri-apps/plugin-opener";
 import type { Navegar } from "../App";
 import {
   Anexo, buscarVenda, Cliente, Empreendimento, listarAnexos, listarClientes, listarEmpreendimentos, listarVendas,
-  Parcela, parcelasEmAberto, ParcelaComVenda, VendaCompleta, VendaLista,
+  Parcela, parcelasEmAberto, ParcelaComVenda, VendaCompleta, VendaLista, totalUnidades,
 } from "../lib/db";
 import { apto, brl, brlCurto, data, hojeISO, isoDe, mes, mesAtualISO } from "../lib/format";
 import { nomeParcela } from "../lib/plano";
 import { Icone, iniciais, mensagemErro, useFeedback } from "../components/ui";
 import { FalhaCarregar } from "../components/telas";
 import { useComprovante } from "../components/comprovante";
-import { ListaAnexos, ModalAnexar, ModalPagamento } from "../components/pagamento";
+import { compradoresDa, ListaAnexos, ModalAnexar, ModalPagamento } from "../components/pagamento";
 
 // ---------- Ícone de pasta ----------
 
@@ -257,7 +257,7 @@ export default function Pastas({ navegar, caminho }: { navegar: Navegar; caminho
       conteudo = (
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
           <div><button className="btn btn-destaque" onClick={() => setAnexarAberto(true)}><Icone nome="clipe" tamanho={18} /> Anexar arquivo</button></div>
-          {venda.anexos.length ? <ListaAnexos anexos={venda.anexos} parcelas={venda.parcelas} aoMudar={carregar} /> : <div className="vazio">Nenhum arquivo anexado. Se quiser, anexe aqui o contrato assinado, documentos e comprovantes.</div>}
+          {venda.anexos.length ? <ListaAnexos anexos={venda.anexos} parcelas={venda.parcelas} pessoas={compradoresDa(venda)} aoMudar={carregar} /> : <div className="vazio">Nenhum arquivo anexado. Se quiser, anexe aqui o contrato assinado, documentos e comprovantes.</div>}
         </div>
       );
     } else if (sub === "comprovantes") {
@@ -331,7 +331,32 @@ export default function Pastas({ navegar, caminho }: { navegar: Navegar; caminho
         <button className="btn" disabled={gerando} onClick={() => gerar(async () => (await comp()).fichaCliente(c, vs))}><Icone nome="pdf" tamanho={18} /> Ficha em PDF</button>
       </div>
     );
-    conteudo = <GradePastas filtro={filtro} itens={vs.map((v) => pastaVenda(v, caminho))} />;
+    const docs = base.anexos.filter((a) => String(a.cliente_id) === caminho[1]);
+    conteudo = (
+      <>
+        <GradePastas filtro={filtro} itens={vs.map((v) => pastaVenda(v, caminho))} />
+        {docs.length > 0 && (
+          <>
+            <h2 className="bloco-titulo" style={{ marginTop: 8 }}>Arquivos de {c?.nome.split(" ")[0] ?? "cliente"}</h2>
+            <ListaArquivos
+              vazio=""
+              itens={docs.map((a) => {
+                const v = base.vendas.find((x) => x.id === a.venda_id);
+                return {
+                  chave: String(a.id),
+                  icone: /\.pdf$/i.test(a.nome) ? "pdf" : "clipe",
+                  corIcone: "var(--aviso-bg)",
+                  nome: a.titulo || a.nome,
+                  sub: [a.categoria, v ? apto(v.unidade) : "", a.observacao].filter(Boolean).join(" · "),
+                  direita: data(a.criado_em.slice(0, 10)),
+                  abrir: () => openPath(a.caminho).catch((e) => avisar(mensagemErro(e), true)),
+                };
+              })}
+            />
+          </>
+        )}
+      </>
+    );
   } else if (caminho[0] === "empreendimentos" && caminho.length === 1) {
     conteudo = (
       <GradePastas
@@ -339,7 +364,7 @@ export default function Pastas({ navegar, caminho }: { navegar: Navegar; caminho
         itens={base.emps.map((e) => ({
           chave: String(e.id),
           nome: e.nome,
-          info: `${e.unidades ?? 0} venda(s)${e.total_unid ? ` de ${e.total_unid}` : ""} · entrega ${mes(e.entrega)}`,
+          info: `${e.unidades ?? 0} venda(s)${totalUnidades(e) ? ` de ${totalUnidades(e)}` : ""}${e.entrega ? ` · chaves ${mes(e.entrega)}` : ""}`,
           cor: "#9DB4D3",
           sigla: String(e.unidades ?? 0),
           abrir: () => ir(["empreendimentos", String(e.id)]),
@@ -393,8 +418,8 @@ export default function Pastas({ navegar, caminho }: { navegar: Navegar; caminho
             chave: String(a.id),
             icone: /\.pdf$/i.test(a.nome) ? "pdf" : "clipe",
             corIcone: "var(--aviso-bg)",
-            nome: a.nome,
-            sub: `${a.categoria} · ${v ? `${apto(v.unidade)}${v.empreendimento ? ` · ${v.empreendimento}` : ""}` : "Venda excluída"}`,
+            nome: a.titulo || a.nome,
+            sub: [a.categoria, v ? `${apto(v.unidade)}${v.empreendimento ? ` · ${v.empreendimento}` : ""}` : "Venda excluída", a.observacao].filter(Boolean).join(" · "),
             direita: data(a.criado_em.slice(0, 10)),
             abrir: () => openPath(a.caminho).catch((e) => avisar(mensagemErro(e), true)),
             acao: v ? <button className="btn-link" onClick={() => ir(["vendas", "v", String(v.id), "anexos"])}>Ver venda</button> : undefined,
@@ -411,14 +436,16 @@ export default function Pastas({ navegar, caminho }: { navegar: Navegar; caminho
       <div className="cabecalho">
         <div>
           <h1 className="titulo">Pastas</h1>
-          <nav className="trilha" aria-label="Caminho" style={{ marginTop: 8, marginLeft: -10 }}>
-            {trilha.map((t, i) => (
-              <span key={t.caminho.join("/") || "raiz"} className="linha" style={{ gap: 2 }}>
-                {i > 0 && <Icone nome="direita" tamanho={14} cor="var(--mudo)" />}
-                <button className={i === trilha.length - 1 ? "atual" : ""} onClick={() => ir(t.caminho)} aria-current={i === trilha.length - 1 ? "page" : undefined}>{t.nome}</button>
-              </span>
-            ))}
-          </nav>
+          {trilha.length > 1 && (
+            <nav className="trilha" aria-label="Caminho" style={{ marginTop: 8, marginLeft: -10 }}>
+              {trilha.map((t, i) => (
+                <span key={t.caminho.join("/") || "raiz"} className="linha" style={{ gap: 2 }}>
+                  {i > 0 && <Icone nome="direita" tamanho={14} cor="var(--mudo)" />}
+                  <button className={i === trilha.length - 1 ? "atual" : ""} onClick={() => ir(t.caminho)} aria-current={i === trilha.length - 1 ? "page" : undefined}>{t.nome}</button>
+                </span>
+              ))}
+            </nav>
+          )}
         </div>
         {mostraFiltro && (
           <label className="busca" style={{ flex: "0 1 320px" }}>

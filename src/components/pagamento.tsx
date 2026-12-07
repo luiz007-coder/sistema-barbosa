@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
-import { ajustarParcela, anexar, Anexo, CATEGORIAS_ANEXO, excluirAnexo, Parcela, registrarPagamento, VendaCompleta } from "../lib/db";
+import { ajustarParcela, anexar, Anexo, CATEGORIAS_ANEXO, criarParcela, editarAnexo, excluirAnexo, Parcela, registrarPagamento, VendaCompleta } from "../lib/db";
 import { apto, brl, bytes, data, hojeISO } from "../lib/format";
 import { ModoRecalculo, MODOS_RECALCULO, nomeParcela } from "../lib/plano";
 import { useSettings } from "../lib/settings";
@@ -30,7 +30,7 @@ function EscolhaRecalculo({ valor, aoMudar, abertas }: { valor: ModoRecalculo; a
   );
 }
 
-function ArquivosEscolhidos({ arquivos, aoMudar }: { arquivos: string[]; aoMudar: (a: string[]) => void }) {
+function ArquivosEscolhidos({ arquivos, aoMudar, rotulo = "Anexar comprovante (opcional)" }: { arquivos: string[]; aoMudar: (a: string[]) => void; rotulo?: string }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
       {arquivos.map((a) => (
@@ -49,7 +49,7 @@ function ArquivosEscolhidos({ arquivos, aoMudar }: { arquivos: string[]; aoMudar
           aoMudar([...arquivos, ...novos.filter((n) => !arquivos.includes(n))]);
         }}
       >
-        <Icone nome="clipe" tamanho={18} /> {arquivos.length ? "Anexar mais arquivos" : "Anexar comprovante (opcional)"}
+        <Icone nome="clipe" tamanho={18} /> {arquivos.length ? "Escolher mais arquivos" : rotulo}
       </button>
     </div>
   );
@@ -180,18 +180,99 @@ export function ModalAjuste({ venda, parcela, fechar, aoSalvar }: { venda: Venda
   );
 }
 
+// ---------- Nova parcela (criada à mão) ----------
+
+export function ModalNovaParcela({ venda, fechar, aoSalvar }: { venda: VendaCompleta; fechar: () => void; aoSalvar: () => void }) {
+  const { avisar } = useFeedback();
+  const [tipo, setTipo] = useState<"mensal" | "intermediaria">("mensal");
+  const [valor, setValor] = useState(0);
+  const ultima = [...venda.parcelas].filter((p) => p.tipo === "mensal").sort((a, b) => b.vencimento.localeCompare(a.vencimento))[0];
+  const [venc, setVenc] = useState(() => {
+    if (!ultima) return hojeISO();
+    const d = new Date(ultima.vencimento + "T12:00:00");
+    d.setMonth(d.getMonth() + 1);
+    return d.toISOString().slice(0, 10);
+  });
+  const [modo, setModo] = useState<ModoRecalculo>("nenhum");
+  const [salvando, setSalvando] = useState(false);
+  const outras = mesmoTipo(venda.parcelas.filter((p) => !p.pago_em && p.tipo !== "financiamento" && p.tipo !== "posobra"), tipo);
+
+  async function salvar() {
+    if (valor <= 0) return avisar("Informe o valor da parcela.", true);
+    if (!venc) return avisar("Informe o vencimento.", true);
+    setSalvando(true);
+    try {
+      await criarParcela(venda.id, tipo, valor, venc, modo);
+      avisar("Parcela criada");
+      aoSalvar();
+      fechar();
+    } catch (e) {
+      avisar(mensagemErro(e), true);
+      setSalvando(false);
+    }
+  }
+
+  return (
+    <Modal titulo="Nova parcela" aoFechar={fechar} largura={820}>
+      <div className="grade-3">
+        <div className="campo">
+          Tipo
+          <Escolhas rotulo="Tipo da parcela" opcoes={["Mensal", "Intermediária"]} valor={tipo === "mensal" ? "Mensal" : "Intermediária"} aoMudar={(v) => setTipo(v === "Mensal" ? "mensal" : "intermediaria")} />
+        </div>
+        <label className="campo compacto">Valor (R$)<CampoDinheiro className="num" valor={valor} aoMudar={setValor} autoFocus /></label>
+        <label className="campo compacto">Vencimento<input type="date" value={venc} onChange={(e) => setVenc(e.target.value)} /></label>
+      </div>
+      {valor > 0 && outras.length > 0 && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          <p className="pequeno" style={{ margin: 0 }}>Para o total da entrada continuar o mesmo, abater {brl(valor)} das outras parcelas?</p>
+          <EscolhaRecalculo valor={modo} aoMudar={setModo} abertas={outras.length} />
+        </div>
+      )}
+      <div className="acoes">
+        <button className="btn" onClick={fechar}>Cancelar</button>
+        <button className="btn btn-destaque" disabled={salvando} onClick={salvar}>{salvando ? "Salvando…" : "Criar parcela"}</button>
+      </div>
+    </Modal>
+  );
+}
+
 // ---------- Anexar arquivos à venda ----------
+
+/** Compradores da venda, para escolher de quem é o arquivo. */
+const compradoresDa = (v: VendaCompleta) => v.compradores.filter((c): c is NonNullable<typeof c> => !!c).map((c) => ({ id: c.id, nome: c.nome }));
 
 export function ModalAnexar({ venda, fechar, aoSalvar }: { venda: VendaCompleta; fechar: () => void; aoSalvar: () => void }) {
   const { avisar } = useFeedback();
   const [categoria, setCategoria] = useState("Contrato");
   const [arquivos, setArquivos] = useState<string[]>([]);
+  const [titulo, setTitulo] = useState("");
+  const [obs, setObs] = useState("");
+  const [cliente, setCliente] = useState<number | null>(null);
   const [salvando, setSalvando] = useState(false);
+  const pessoas = compradoresDa(venda);
   return (
-    <Modal titulo="Anexar arquivos" subtitulo={`${venda.unidade}${venda.empreendimento ? ` · ${venda.empreendimento}` : ""}`} aoFechar={fechar} largura={640}>
-      <div className="campo">O que é<Escolhas rotulo="Categoria" opcoes={CATEGORIAS_ANEXO} valor={categoria} aoMudar={setCategoria} /></div>
-      <ArquivosEscolhidos arquivos={arquivos} aoMudar={setArquivos} />
-      <p className="mudo pequeno" style={{ margin: 0 }}>O app guarda uma cópia em Documentos › Sistema Barbosa › Anexos. O arquivo original continua onde está.</p>
+    <Modal titulo="Anexar arquivos" subtitulo={`${apto(venda.unidade)}${venda.empreendimento ? ` · ${venda.empreendimento}` : ""}`} aoFechar={fechar} largura={820}>
+      <div className="grade-2" style={{ gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 18 }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          <label className="campo compacto">Título<input value={titulo} onChange={(e) => setTitulo(e.target.value)} placeholder={arquivos.length === 1 ? nomeDoArquivo(arquivos[0]) : "Ex.: Contrato assinado"} autoFocus /></label>
+          <div className="campo">Categoria<Escolhas rotulo="Categoria" opcoes={CATEGORIAS_ANEXO} valor={categoria} aoMudar={setCategoria} /></div>
+          {pessoas.length > 0 && (
+            <div className="campo">
+              De quem é
+              <Escolhas
+                rotulo="De quem é"
+                opcoes={["Da venda", ...pessoas.map((p) => p.nome)]}
+                valor={pessoas.find((p) => p.id === cliente)?.nome ?? "Da venda"}
+                aoMudar={(n) => setCliente(pessoas.find((p) => p.nome === n)?.id ?? null)}
+              />
+            </div>
+          )}
+        </div>
+        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          <ArquivosEscolhidos arquivos={arquivos} aoMudar={setArquivos} rotulo="Escolher arquivos" />
+          <label className="campo compacto">Observação<textarea value={obs} onChange={(e) => setObs(e.target.value)} placeholder="Opcional" style={{ minHeight: 64 }} /></label>
+        </div>
+      </div>
       <div className="acoes">
         <button className="btn" onClick={fechar}>Cancelar</button>
         <button
@@ -200,7 +281,10 @@ export function ModalAnexar({ venda, fechar, aoSalvar }: { venda: VendaCompleta;
           onClick={async () => {
             setSalvando(true);
             try {
-              for (const a of arquivos) await anexar(venda.id, a, categoria, pastaDaVenda(venda));
+              for (const a of arquivos) {
+                const t = titulo.trim() ? (arquivos.length > 1 ? `${titulo.trim()} (${nomeDoArquivo(a)})` : titulo.trim()) : "";
+                await anexar(venda.id, a, categoria, pastaDaVenda(venda), undefined, { titulo: t, observacao: obs, clienteId: cliente });
+              }
               avisar(arquivos.length === 1 ? "Arquivo anexado" : `${arquivos.length} arquivos anexados`);
               aoSalvar();
               fechar();
@@ -217,33 +301,80 @@ export function ModalAnexar({ venda, fechar, aoSalvar }: { venda: VendaCompleta;
   );
 }
 
+function ModalEditarAnexo({ anexo, pessoas, fechar, aoSalvar }: { anexo: Anexo; pessoas: { id: number; nome: string }[]; fechar: () => void; aoSalvar: () => void }) {
+  const { avisar } = useFeedback();
+  const [titulo, setTitulo] = useState(anexo.titulo || "");
+  const [obs, setObs] = useState(anexo.observacao || "");
+  const [categoria, setCategoria] = useState(CATEGORIAS_ANEXO.includes(anexo.categoria) ? anexo.categoria : "Outro");
+  const [cliente, setCliente] = useState<number | null>(anexo.cliente_id);
+  return (
+    <Modal titulo="Editar anexo" subtitulo={anexo.nome} aoFechar={fechar} largura={720}>
+      <label className="campo compacto">Título<input value={titulo} onChange={(e) => setTitulo(e.target.value)} placeholder={anexo.nome} autoFocus /></label>
+      <div className="campo">Categoria<Escolhas rotulo="Categoria" opcoes={CATEGORIAS_ANEXO} valor={categoria} aoMudar={setCategoria} /></div>
+      {pessoas.length > 0 && (
+        <div className="campo">
+          De quem é
+          <Escolhas
+            rotulo="De quem é"
+            opcoes={["Da venda", ...pessoas.map((p) => p.nome)]}
+            valor={pessoas.find((p) => p.id === cliente)?.nome ?? "Da venda"}
+            aoMudar={(n) => setCliente(pessoas.find((p) => p.nome === n)?.id ?? null)}
+          />
+        </div>
+      )}
+      <label className="campo compacto">Observação<textarea value={obs} onChange={(e) => setObs(e.target.value)} placeholder="Opcional" style={{ minHeight: 64 }} /></label>
+      <div className="acoes">
+        <button className="btn" onClick={fechar}>Cancelar</button>
+        <button
+          className="btn btn-primario"
+          onClick={async () => {
+            try {
+              await editarAnexo(anexo.id, { titulo, observacao: obs, categoria, clienteId: cliente });
+              avisar("Anexo atualizado");
+              aoSalvar();
+              fechar();
+            } catch (e) {
+              avisar(mensagemErro(e), true);
+            }
+          }}
+        >
+          Salvar
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
 // ---------- Lista de anexos ----------
 
-export function ListaAnexos({ anexos, parcelas, aoMudar }: { anexos: Anexo[]; parcelas?: Parcela[]; aoMudar: () => void }) {
+export function ListaAnexos({ anexos, parcelas, pessoas = [], aoMudar }: { anexos: Anexo[]; parcelas?: Parcela[]; pessoas?: { id: number; nome: string }[]; aoMudar: () => void }) {
   const { cfg } = useSettings();
   const { avisar, confirmar } = useFeedback();
+  const [editando, setEditando] = useState<Anexo | null>(null);
   if (!anexos.length) return null;
   return (
     <div className="anexos-lista">
       {anexos.map((a) => {
         const p = a.parcela_id ? parcelas?.find((x) => x.id === a.parcela_id) : undefined;
+        const dono = a.cliente_id ? pessoas.find((x) => x.id === a.cliente_id)?.nome : undefined;
         return (
           <div key={a.id} className="anexo">
             <span className="icone-caixa"><Icone nome={/\.pdf$/i.test(a.nome) ? "pdf" : "clipe"} tamanho={18} /></span>
             <span style={{ flex: 1, minWidth: 0 }}>
-              <span className="nome">{a.nome}</span>
+              <span className="nome">{a.titulo || a.nome}</span>
               <span className="mudo pequeno">
-                {a.categoria}
-                {p ? ` · ${nomeParcela(p.tipo, p.numero, p.total)}` : ""} · {bytes(a.tamanho)} · {data(a.criado_em.slice(0, 10))}
+                {[a.categoria, dono, p ? nomeParcela(p.tipo, p.numero, p.total) : "", bytes(a.tamanho), data(a.criado_em.slice(0, 10))].filter(Boolean).join(" · ")}
               </span>
+              {a.observacao && <span className="pequeno" style={{ display: "block", color: "var(--texto2)", marginTop: 2 }}>{a.observacao}</span>}
             </span>
-            <button className="btn" style={{ minHeight: 36 }} onClick={() => openPath(a.caminho).catch((e) => avisar(mensagemErro(e), true))}>Abrir</button>
+            <button className="btn btn-mini" onClick={() => openPath(a.caminho).catch((e) => avisar(mensagemErro(e), true))}>Abrir</button>
+            <button className="btn-link" onClick={() => setEditando(a)}>Editar</button>
             <button className="btn-link" onClick={() => revealItemInDir(a.caminho).catch(() => {})}>Na pasta</button>
             <button
               className="btn-fechar"
-              aria-label={`Excluir ${a.nome}`}
+              aria-label={`Excluir ${a.titulo || a.nome}`}
               onClick={async () => {
-                if (cfg.confirmarExcluir && !(await confirmar({ titulo: "Excluir anexo?", texto: `${a.nome} será apagado do app.`, confirmar: "Excluir", perigo: true }))) return;
+                if (cfg.confirmarExcluir && !(await confirmar({ titulo: "Excluir anexo?", texto: `${a.titulo || a.nome} será apagado do app.`, confirmar: "Excluir", perigo: true }))) return;
                 await excluirAnexo(a);
                 avisar("Anexo excluído");
                 aoMudar();
@@ -254,6 +385,9 @@ export function ListaAnexos({ anexos, parcelas, aoMudar }: { anexos: Anexo[]; pa
           </div>
         );
       })}
+      {editando && <ModalEditarAnexo anexo={editando} pessoas={pessoas} fechar={() => setEditando(null)} aoSalvar={aoMudar} />}
     </div>
   );
 }
+
+export { compradoresDa };

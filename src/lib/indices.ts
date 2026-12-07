@@ -1,33 +1,26 @@
-// Correção do saldo pelo INCC / IPCA / IGP-M.
-// Os índices mensais vêm do Banco Central (SGS) e ficam guardados no banco para funcionar sem internet.
+// Índices de correção (INCC, IPCA, IGP-M) vindos do Banco Central (SGS).
+// Ficam guardados no banco para funcionar sem internet.
 import { invoke } from "@tauri-apps/api/core";
 import { getDb } from "./db";
 
 /** Código de cada índice no SGS do Banco Central (variação % mensal). */
 export const SERIES: Record<string, number> = { INCC: 192, IPCA: 433, "IGP-M": 189 };
 
-export interface Correcao {
-  indice: string;
-  de: string; // 'AAAA-MM' do primeiro mês somado
-  ate: string; // 'AAAA-MM' do último mês divulgado
-  meses: number;
-  pct: number; // variação acumulada em %
-  fator: number;
-  aviso?: string; // ex.: sem internet, usando os índices salvos
-}
-
 const atualizados = new Map<string, Promise<string | undefined>>();
 
-/** Baixa os meses que faltam (uma vez por sessão). Devolve um aviso se não conseguiu. */
-function atualizar(indice: string, desde: string): Promise<string | undefined> {
+/** Baixa os meses que faltam a partir de `desde` (uma vez por sessão). Devolve um aviso se não conseguiu. */
+export function atualizarIndice(indice: string, desde: string): Promise<string | undefined> {
   const chave = `${indice}|${desde}`;
+  if (!SERIES[indice]) return Promise.resolve(undefined);
   if (!atualizados.has(chave)) {
     atualizados.set(
       chave,
       (async () => {
         const db = await getDb();
         const [{ ultimo }] = await db.select<{ ultimo: string | null }[]>(`SELECT MAX(mes) AS ultimo FROM indices WHERE serie = $1`, [indice]);
-        const inicio = ultimo && ultimo > desde ? ultimo : desde;
+        const [{ primeiro }] = await db.select<{ primeiro: string | null }[]>(`SELECT MIN(mes) AS primeiro FROM indices WHERE serie = $1`, [indice]);
+        // Já temos tudo desde `desde`? Então só busca o que veio depois do último guardado.
+        const inicio = primeiro && primeiro <= desde && ultimo ? ultimo : desde;
         const [a, m] = inicio.split("-");
         try {
           const h = new Date();
@@ -43,7 +36,9 @@ function atualizar(indice: string, desde: string): Promise<string | undefined> {
           return undefined;
         } catch (e) {
           atualizados.delete(chave); // tenta de novo na próxima vez
-          return ultimo ? `Sem internet agora: usando o ${indice} salvo até ${ultimo.split("-").reverse().join("/")}.` : `Não deu pra buscar o ${indice} agora (${String(e)}).`;
+          return ultimo
+            ? `Sem internet agora: usando o ${indice} salvo até ${ultimo.split("-").reverse().join("/")}.`
+            : `Não deu pra buscar o ${indice} agora (${String(e)}).`;
         }
       })()
     );
@@ -51,18 +46,55 @@ function atualizar(indice: string, desde: string): Promise<string | undefined> {
   return atualizados.get(chave)!;
 }
 
-/**
- * Variação acumulada do índice nos meses depois do mês-base (o mês da venda) até o último divulgado.
- * Ex.: venda em jun/2026 → soma jul, ago, set… compostos mês a mês.
- */
-export async function correcaoDesde(indice: string, mesBase: string): Promise<Correcao | null> {
-  if (!SERIES[indice] || !/^\d{4}-\d{2}$/.test(mesBase)) return null;
-  const aviso = await atualizar(indice, mesBase);
+/** Valores mensais (%) do índice entre `de` e `ate` ('AAAA-MM', inclusive). */
+export async function valoresDoIndice(indice: string, de: string, ate: string): Promise<{ valores: Map<string, number>; aviso?: string }> {
+  const aviso = await atualizarIndice(indice, de);
   const db = await getDb();
-  const meses = await db.select<{ mes: string; valor: number }[]>(`SELECT mes, valor FROM indices WHERE serie = $1 AND mes > $2 ORDER BY mes`, [indice, mesBase]);
-  if (!meses.length) return aviso ? { indice, de: mesBase, ate: mesBase, meses: 0, pct: 0, fator: 1, aviso } : { indice, de: mesBase, ate: mesBase, meses: 0, pct: 0, fator: 1 };
-  const fator = meses.reduce((f, x) => f * (1 + x.valor / 100), 1);
-  return { indice, de: meses[0].mes, ate: meses[meses.length - 1].mes, meses: meses.length, pct: (fator - 1) * 100, fator, aviso };
+  const linhas = await db.select<{ mes: string; valor: number }[]>(
+    `SELECT mes, valor FROM indices WHERE serie = $1 AND mes >= $2 AND mes <= $3 ORDER BY mes`,
+    [indice, de, ate]
+  );
+  return { valores: new Map(linhas.map((l) => [l.mes, l.valor])), aviso };
+}
+
+export interface Periodo {
+  indice: string;
+  de: string;
+  ate: string;
+  meses: { mes: string; valor: number | null }[]; // null = ainda não divulgado
+  soma: number; // soma simples das variações (%)
+  divulgados: number;
+  aviso?: string;
+}
+
+/** Lista os meses de `de` a `ate` ('AAAA-MM'). */
+export function mesesEntre(de: string, ate: string): string[] {
+  const out: string[] = [];
+  if (!/^\d{4}-\d{2}$/.test(de) || !/^\d{4}-\d{2}$/.test(ate) || de > ate) return out;
+  let [a, m] = de.split("-").map(Number);
+  for (let i = 0; i < 600; i++) {
+    const s = `${a}-${String(m).padStart(2, "0")}`;
+    out.push(s);
+    if (s === ate) break;
+    m++;
+    if (m > 12) { m = 1; a++; }
+  }
+  return out;
+}
+
+/** INCC (ou outro índice) do período: soma simples de todos os meses. */
+export async function somaDoPeriodo(indice: string, de: string, ate: string): Promise<Periodo> {
+  const { valores, aviso } = await valoresDoIndice(indice, de, ate);
+  const meses = mesesEntre(de, ate).map((m) => ({ mes: m, valor: valores.has(m) ? valores.get(m)! : null }));
+  const soma = meses.reduce((s, x) => s + (x.valor ?? 0), 0);
+  return { indice, de, ate, meses, soma, divulgados: meses.filter((x) => x.valor !== null).length, aviso };
+}
+
+/** Último mês guardado do índice (para o período automático). */
+export async function ultimoMes(indice: string): Promise<string | null> {
+  const db = await getDb();
+  const [{ ultimo }] = await db.select<{ ultimo: string | null }[]>(`SELECT MAX(mes) AS ultimo FROM indices WHERE serie = $1`, [indice]);
+  return ultimo;
 }
 
 /** Mês-base da venda: o mês da data da venda (ou do sinal). */

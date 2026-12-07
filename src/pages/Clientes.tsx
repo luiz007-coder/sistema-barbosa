@@ -75,8 +75,6 @@ export default function Clientes({ navegar }: { navegar: Navegar }) {
   if (erro) return <FalhaCarregar erro={erro} />;
   if (!lista) return null;
 
-  const comVendas = lista.filter((c) => c.vendas).length;
-  const semCpf = lista.filter((c) => !c.cpf).length;
   const colunas = "minmax(0, 2fr) 140px 200px minmax(0, 1fr) 70px 100px";
   const cab = (o: Ordem, rotulo: string) => (
     <button className={ordem === o ? "ativo" : ""} onClick={() => setOrdem(o)}>
@@ -85,27 +83,18 @@ export default function Clientes({ navegar }: { navegar: Navegar }) {
   );
 
   return (
-    <div className="pagina larga">
+    <div className="pagina">
       <div className="cabecalho">
-        <div>
-          <h1 className="titulo">Clientes</h1>
-          <p className="subtitulo">Todos os compradores, com os documentos e as vendas de cada um.</p>
-        </div>
+        <h1 className="titulo">Clientes <span className="contagem-titulo">{lista.length}</span></h1>
         <button className="btn btn-destaque" onClick={() => { setErroCpf(""); setEditando(clienteVazio()); }}>
           <Icone nome="mais" tamanho={18} traco={2.4} /> Novo cliente
         </button>
       </div>
 
-      <div className="mini-resumo">
-        <div><p className="rotulo">Clientes</p><p className="valor">{lista.length}</p></div>
-        <div><p className="rotulo">Com vendas</p><p className="valor">{comVendas}</p></div>
-        <div><p className="rotulo">Sem CPF cadastrado</p><p className="valor">{semCpf}</p></div>
-      </div>
-
-      <div className="linha" style={{ justifyContent: "space-between" }}>
+      <div className="barra-filtros">
         <label className="busca">
           <Icone nome="busca" tamanho={18} />
-          <input type="search" placeholder="Buscar por nome, CPF, telefone, e-mail ou cidade" aria-label="Buscar clientes" value={busca} onChange={(e) => setBusca(e.target.value)} />
+          <input type="search" placeholder="Buscar nome, CPF, telefone, e-mail ou cidade" aria-label="Buscar clientes" value={busca} onChange={(e) => setBusca(e.target.value)} />
         </label>
         <div className="pilulas" role="group" aria-label="Filtrar clientes">
           {(["todos", "com", "sem"] as Filtro[]).map((f) => (
@@ -247,7 +236,8 @@ function FormCliente({ valor, aoMudar, erroCpf, fechar, salvar, excluir, pdf, pa
           <label className="campo compacto">Telefone / WhatsApp<input type="tel" value={valor.telefone} onChange={(e) => set("telefone", mascaraTelefone(e.target.value))} placeholder="(00) 00000-0000" /></label>
           <label className="campo compacto span-2">E-mail<input type="email" value={valor.email} onChange={(e) => set("email", e.target.value)} /></label>
           <label className="campo compacto">CEP<input inputMode="numeric" value={valor.cep} onChange={(e) => mudarCep(e.target.value)} placeholder="00000-000" /></label>
-          <label className="campo compacto span-2">Endereço<input value={valor.endereco} onChange={(e) => set("endereco", e.target.value)} placeholder="Rua, número e complemento" /></label>
+          <label className="campo compacto span-2">Endereço<input value={valor.endereco} onChange={(e) => set("endereco", e.target.value)} placeholder="Rua, avenida…" /></label>
+          <label className="campo compacto">Número<input value={valor.numero} onChange={(e) => set("numero", e.target.value)} placeholder="Nº e complemento" /></label>
           <label className="campo compacto">Bairro<input value={valor.bairro} onChange={(e) => set("bairro", e.target.value)} /></label>
           <div className="grade-2" style={{ gridTemplateColumns: "minmax(0, 1fr) 76px", gap: 10 }}>
             <label className="campo compacto">Cidade<input value={valor.cidade} onChange={(e) => set("cidade", e.target.value)} /></label>
@@ -259,7 +249,7 @@ function FormCliente({ valor, aoMudar, erroCpf, fechar, salvar, excluir, pdf, pa
               </select>
             </label>
           </div>
-          <label className="campo compacto" style={{ gridColumn: "1 / -1" }}>Observações<textarea value={valor.observacoes} onChange={(e) => set("observacoes", e.target.value)} placeholder="Opcional" /></label>
+          <label className="campo compacto span-3">Observações<input value={valor.observacoes} onChange={(e) => set("observacoes", e.target.value)} placeholder="Opcional" /></label>
         </div>
 
         <div className="acoes" style={{ justifyContent: "space-between", marginTop: 4 }}>

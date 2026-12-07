@@ -21,6 +21,7 @@ const MIGRACOES: &[(i64, &str, &str)] = &[
     (2, "dados completos dos compradores e da unidade", include_str!("../migrations/002_dados_completos.sql")),
     (3, "pagamentos, chaves, empreendimentos e anexos", include_str!("../migrations/003_pagamentos_anexos.sql")),
     (4, "indices de correcao", include_str!("../migrations/004_indices.sql")),
+    (5, "suite, assinatura, pos-obra e anexos detalhados", include_str!("../migrations/005_suite_posobra.sql")),
 ];
 
 /// Nome do arquivo do banco. O plugin SQL guarda `sqlite:barbosa.db` na pasta de configuração do app.

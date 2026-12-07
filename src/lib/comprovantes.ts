@@ -1,6 +1,7 @@
 // Os documentos em PDF do Sistema Barbosa. Cada função devolve a definição pronta para salvarEAbrir().
 import type { Content, TDocumentDefinitions } from "pdfmake/interfaces";
 import type { Cliente, DadosCliente, FichaVenda, Parcela, VendaCompleta, VendaLista } from "./db";
+import { enderecoCompleto, planoDaVenda } from "./db";
 import { apto, brlSempre as brl, data, dataPorExtenso, hojeISO, mes, pct, porExtenso } from "./format";
 import { gerarParcelas, nomeParcela, PlanoVenda, resumir, TipoParcela } from "./plano";
 import { assinaturas, aviso, caixas, COR, dados, documento, paragrafo, secao, situacao, tabela, topo } from "./pdf";
@@ -46,6 +47,8 @@ interface VendaDoc {
   indice: string;
   entrega: string;
   observacoes: string;
+  suite: string;
+  assinatura: string;
   compradores: (DadosCliente | Cliente)[];
   plano: PlanoVenda;
   parcelas: ParcelaDoc[];
@@ -68,12 +71,10 @@ function daVenda(v: VendaCompleta): VendaDoc {
     indice: v.indice,
     entrega: v.entrega,
     observacoes: v.observacoes,
+    suite: v.suite,
+    assinatura: v.assinatura,
     compradores: v.compradores.filter((c): c is Cliente => !!c),
-    plano: {
-      valor: v.valor, pctEntrada: v.pct_entrada, sinal: v.sinal, sinalData: v.sinal_data, qtdMensais: v.qtd_mensais, mensal: v.mensal,
-      diaPagamento: v.dia_pagamento, primeiraMensal: v.primeira_mensal, intermediarias: v.intermediarias, chaves: v.chaves,
-      temCorretagem: !!v.tem_corretagem, pctCorretagem: v.pct_corretagem, entrega: v.entrega,
-    },
+    plano: planoDaVenda(v),
     parcelas: v.parcelas,
   };
 }
@@ -94,6 +95,8 @@ function daFicha(f: FichaVenda): VendaDoc {
     indice: f.indice,
     entrega: f.entrega,
     observacoes: f.observacoes,
+    suite: f.suite,
+    assinatura: f.assinatura,
     compradores: [f.comprador1, f.comprador2].filter((c) => c.nome.trim()),
     plano: f,
     parcelas: gerarParcelas(f),
@@ -130,7 +133,7 @@ function blocoCompradores(v: VendaDoc): Content[] {
         ["CPF", c.cpf], ["RG", c.rg], ["Nascimento", c.nascimento ? data(c.nascimento) : ""],
         ["Estado civil", c.estado_civil], ["Profissão", c.profissao], ["Nacionalidade", c.nacionalidade],
         ["Telefone", c.telefone], ["E-mail", c.email],
-        ["Endereço", [c.endereco, c.bairro, [c.cidade, c.uf].filter(Boolean).join("/"), c.cep].filter(Boolean).join(" · ")],
+        ["Endereço", [enderecoCompleto(c), c.cep].filter(Boolean).join(" · ")],
       ],
       3
     ),
@@ -141,8 +144,10 @@ function blocoUnidade(v: VendaDoc): Content {
   return dados(
     [
       ["Empreendimento", v.empreendimento], ["Número do apto.", apto(v.unidade).slice(5)],
-      ["Andar", v.andar], ["Área privativa", v.area ? `${String(v.area).replace(".", ",")} m²` : ""], ["Vagas de garagem", vagasTexto(v)],
-      ["Data da venda", v.dataVenda ? data(v.dataVenda) : ""], ["Previsão de entrega das chaves", v.entrega ? mes(v.entrega) : ""], ["Corretor", v.corretor],
+      ["Andar", v.andar], ["Suíte", v.suite === "com" ? "Com suíte" : v.suite === "sem" ? "Sem suíte" : ""],
+      ["Área privativa", v.area ? `${String(v.area).replace(".", ",")} m²` : ""], ["Vagas de garagem", vagasTexto(v)],
+      ["Data da venda", v.dataVenda ? data(v.dataVenda) : ""], ["Previsão de entrega das chaves", v.entrega ? mes(v.entrega) : ""],
+      ["Assinatura", v.assinatura], ["Corretor", v.corretor],
     ],
     3
   );
@@ -162,7 +167,7 @@ function blocoPlano(v: VendaDoc): Content[] {
     {
       margin: [0, 10, 0, 0],
       columns: [
-        { width: "auto", text: [{ text: "Financiamento na entrega: ", color: COR.mudo }, { text: brl(r.financiamento), bold: true, color: COR.navy }], fontSize: 9.5 },
+        { width: "auto", text: [{ text: "Saldo remanescente: ", color: COR.mudo }, { text: brl(r.saldoRemanescente), bold: true, color: COR.navy }, ...(r.posObra ? [{ text: `  (pós-obra ${brl(r.posObra)} em ${v.plano.posParcelas}×${r.financiamento ? ` + financiamento ${brl(r.financiamento)}` : ""})`, color: COR.mudo }] : [])], fontSize: 9.5 },
         { width: "*", text: [{ text: "Correção do saldo: ", color: COR.mudo }, { text: v.indice, bold: true, color: COR.navy }], fontSize: 9.5, alignment: "center" },
         { width: "auto", text: [{ text: "Banco: ", color: COR.mudo }, { text: v.banco || "a definir", bold: true, color: COR.navy }], fontSize: 9.5, alignment: "right" },
       ],
@@ -194,9 +199,9 @@ function resumoValores(v: VendaDoc): Content {
     [
       ["Valor do imóvel", brl(v.plano.valor)],
       [`Entrada · ${pct(v.plano.pctEntrada)}`, brl(r.entrada)],
-      [`Financiamento · ${pct(100 - v.plano.pctEntrada)}`, brl(r.financiamento)],
+      [`Saldo remanescente · ${pct(100 - v.plano.pctEntrada)}`, brl(r.saldoRemanescente)],
       ...(opcoesPdf.corretagem
-        ? ([[`Corretagem${v.plano.temCorretagem ? ` · ${pct(v.plano.pctCorretagem)}` : ""}`, v.plano.temCorretagem ? brl(r.corretagem) : "—"]] as [string, string][])
+        ? ([[`Comissão do corretor${v.plano.temCorretagem ? ` · ${pct(v.plano.pctCorretagem)}` : ""}`, v.plano.temCorretagem ? brl(r.corretagem) : "—"]] as [string, string][])
         : []),
     ],
     0
@@ -205,7 +210,7 @@ function resumoValores(v: VendaDoc): Content {
 
 const assinaturasVenda = (v: VendaDoc, emissor: Emissor) =>
   assinaturas([
-    ...v.compradores.map((c, i) => ({ nome: c.nome, papel: i === 0 ? "Comprador" : "Cônjuge" })),
+    ...v.compradores.map((c, i) => ({ nome: c.nome, papel: v.papeis[i] ?? (i === 0 ? "Comprador" : "Cônjuge") })),
     { nome: v.corretor || emissor.nome, papel: "Corretor / vendedor" },
   ]);
 
@@ -295,7 +300,7 @@ export function proposta(f: FichaVenda, emissor: Emissor) {
 export function extrato(venda: VendaCompleta) {
   const v = daVenda(venda);
   const hoje = hojeISO();
-  const entrada = v.parcelas.filter((p) => p.tipo !== "financiamento");
+  const entrada = v.parcelas.filter((p) => p.tipo !== "financiamento" && p.tipo !== "posobra");
   const soma = (l: ParcelaDoc[]) => l.reduce((a, p) => a + valorEfetivo(p), 0);
   const pagas = entrada.filter((p) => p.pago_em);
   const atrasadas = entrada.filter((p) => !p.pago_em && p.vencimento < hoje);
@@ -324,13 +329,13 @@ export function extrato(venda: VendaCompleta) {
 // ---------- 5. Declaração de quitação da entrada ----------
 
 export function entradaQuitada(venda: VendaCompleta) {
-  const entrada = venda.parcelas.filter((p) => p.tipo !== "financiamento");
+  const entrada = venda.parcelas.filter((p) => p.tipo !== "financiamento" && p.tipo !== "posobra");
   return entrada.length > 0 && entrada.every((p) => p.pago_em);
 }
 
 export function quitacao(venda: VendaCompleta, emissor: Emissor) {
   const v = daVenda(venda);
-  const entrada = v.parcelas.filter((p) => p.tipo !== "financiamento");
+  const entrada = v.parcelas.filter((p) => p.tipo !== "financiamento" && p.tipo !== "posobra");
   const total = entrada.reduce((a, p) => a + valorEfetivo(p), 0);
   const ultimo = entrada.map((p) => p.pago_em ?? "").sort().pop() || hojeISO();
   const fin = v.parcelas.find((p) => p.tipo === "financiamento");
@@ -347,6 +352,12 @@ export function quitacao(venda: VendaCompleta, emissor: Emissor) {
     fin
       ? paragrafo(`Permanece o saldo de ${brl(fin.valor)} (${porExtenso(fin.valor)}), a ser pago por meio de financiamento na entrega das chaves, com previsão para ${mes(v.entrega)}${v.indice !== "Sem correção" ? `, reajustado pelo ${v.indice}` : ""}.`)
       : "",
+    (() => {
+      const r = resumir(v.plano);
+      return r.posObra
+        ? paragrafo(`Fica ainda o pós-obra de ${brl(r.posObra)} (${porExtenso(r.posObra)}), em ${v.plano.posParcelas} parcelas mensais corrigidas por ${pct(v.plano.posJuros)} ao mês mais o IGP-M.`)
+        : "";
+    })(),
     { text: dataPorExtenso(hojeISO()), alignment: "right", margin: [0, 30, 0, 0], color: COR.mudo },
     assinaturas([{ nome: emissor.nome || "Responsável", papel: "Responsável" }]),
   ]);
@@ -368,7 +379,7 @@ export function fichaCliente(c: Cliente, vendas: VendaLista[]) {
       3
     ),
     secao("Endereço"),
-    dados([["Endereço", c.endereco], ["Bairro", c.bairro], ["CEP", c.cep], ["Cidade", c.cidade], ["UF", c.uf]], 3),
+    dados([["Endereço", [c.endereco, c.numero].filter(Boolean).join(", ")], ["Bairro", c.bairro], ["CEP", c.cep], ["Cidade", c.cidade], ["UF", c.uf]], 3),
     secao("Vendas"),
     vendas.length
       ? tabela(
@@ -389,7 +400,7 @@ export function relacaoVendas(vendas: VendaLista[]) {
   const pago = vendas.reduce((a, v) => a + v.pago_entrada, 0);
   const def = documento({ tipo: "Relação de vendas" }, [
     topo("Relação de vendas", `${vendas.length} ${vendas.length === 1 ? "venda" : "vendas"}`, `Posição em ${dataPorExtenso(hojeISO())}`),
-    caixas([["Valor total vendido", brl(total)], ["Entradas recebidas", brl(pago)], ...(opcoesPdf.corretagem ? ([["Corretagem prevista", brl(corretagem)]] as [string, string][]) : [])], 0),
+    caixas([["Valor total vendido", brl(total)], ["Entradas recebidas", brl(pago)], ...(opcoesPdf.corretagem ? ([["Comissões", brl(corretagem)]] as [string, string][]) : [])], 0),
     secao("Vendas"),
     tabela(
       [

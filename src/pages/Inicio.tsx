@@ -62,7 +62,7 @@ export default function Inicio({ navegar }: { navegar: Navegar }) {
       <section className="resumo" aria-label="Resumo">
         <div><p className="rotulo">Vendas com entrada em andamento</p><p className="valor">{ativas.length}</p></div>
         <div><p className="rotulo">Vence em {nomeMes(new Date().getMonth())}</p><p className="valor">{brlCurto(venceNoMes)}</p></div>
-        <div><p className="rotulo">Corretagem prevista</p><p className="valor">{brlCurto(corretagem)}</p></div>
+        <div><p className="rotulo">Comissões previstas</p><p className="valor">{brlCurto(corretagem)}</p></div>
         <div><p className="rotulo">Próxima entrega</p><p className="valor">{entregas[0] ? mes(entregas[0]) : "—"}</p></div>
       </section>
 
@@ -100,7 +100,7 @@ export default function Inicio({ navegar }: { navegar: Navegar }) {
           {vendas.length > 0 && <button className="btn-link" onClick={() => navegar({ pagina: "vendas" })}>Ver todas</button>}
         </div>
         {vendas.length ? (
-          <TabelaVendas vendas={vendas.slice(0, 6)} navegar={navegar} />
+          <TabelaVendas vendas={vendas.slice(0, 6)} navegar={navegar} simples />
         ) : (
           <div className="vazio">
             <strong>Nenhuma venda cadastrada ainda</strong>

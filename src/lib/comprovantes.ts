@@ -167,7 +167,7 @@ function blocoPlano(v: VendaDoc): Content[] {
     {
       margin: [0, 10, 0, 0],
       columns: [
-        { width: "auto", text: [{ text: "Saldo remanescente: ", color: COR.mudo }, { text: brl(r.saldoRemanescente), bold: true, color: COR.navy }, ...(r.posObra ? [{ text: `  (pós-obra ${brl(r.posObra)} em ${v.plano.posParcelas}×${r.financiamento ? ` + financiamento ${brl(r.financiamento)}` : ""})`, color: COR.mudo }] : [])], fontSize: 9.5 },
+        { width: "auto", text: [{ text: "Saldo remanescente: ", color: COR.mudo }, { text: brl(r.saldoRemanescente), bold: true, color: COR.navy }, ...(v.plano.posObra ? [{ text: `  + pós-obra ${r.posObra ? brl(r.posObra) : `(correção do ${v.indice})`} em ${v.plano.posParcelas}×`, color: COR.mudo }] : [])], fontSize: 9.5 },
         { width: "*", text: [{ text: "Correção do saldo: ", color: COR.mudo }, { text: v.indice, bold: true, color: COR.navy }], fontSize: 9.5, alignment: "center" },
         { width: "auto", text: [{ text: "Banco: ", color: COR.mudo }, { text: v.banco || "a definir", bold: true, color: COR.navy }], fontSize: 9.5, alignment: "right" },
       ],
@@ -354,8 +354,8 @@ export function quitacao(venda: VendaCompleta, emissor: Emissor) {
       : "",
     (() => {
       const r = resumir(v.plano);
-      return r.posObra
-        ? paragrafo(`Fica ainda o pós-obra de ${brl(r.posObra)} (${porExtenso(r.posObra)}), em ${v.plano.posParcelas} parcelas mensais corrigidas por ${pct(v.plano.posJuros)} ao mês mais o IGP-M.`)
+      return v.plano.posObra
+        ? paragrafo(`Fica ainda o pós-obra${r.posObra ? ` de ${brl(r.posObra)} (${porExtenso(r.posObra)})` : `, referente à correção do ${v.indice}`}, em ${v.plano.posParcelas} parcelas mensais, com o saldo corrigido por ${pct(v.plano.posJuros)} ao mês mais o IGP-M.`)
         : "";
     })(),
     { text: dataPorExtenso(hojeISO()), alignment: "right", margin: [0, 30, 0, 0], color: COR.mudo },

@@ -1,15 +1,12 @@
-Versão 0.4.0
+Versão 0.4.1
 
-- Visual novo, mais limpo: menos texto, telas mais diretas e a venda organizada em abas (Pagamentos, Correção, Pós-obra, Compradores, Anexos e Detalhes);
-- Pós-obra: na Nova venda, escolha Sim/Não e informe o valor, o nº de parcelas e os juros. Todo mês o saldo é corrigido por 1% + IGP-M (puxado sozinho do Banco Central ou digitado; IGP-M negativo conta zero), mostrando a diferença;
-- Correção do INCC por período: escolha o mês e o ano de início e de fim e veja a soma de todos os meses e o saldo corrigido;
-- Saldo remanescente (o que sobra depois da entrada) aparece na venda, na ficha e nos PDFs;
-- Crie parcelas novas (mensal ou intermediária) direto na venda, além de editar as que já existem;
-- Unidade com ou sem suíte na venda; no empreendimento, a quantidade de cada tipo mostra quantas já foram ocupadas e quantas sobram;
-- Empreendimentos com VGV (valor total das unidades) e valor médio da unidade com e sem suíte;
-- Andares somam o térreo (garagem) sozinho;
-- Campo de número no endereço de clientes, compradores e empreendimentos;
-- Assinatura digital ou presencial na venda, mostrada na venda, na lista e nos PDFs;
-- Comissão do corretor na lista de vendas e na venda;
-- Anexos com título, observação e de qual cliente é o arquivo; os do cliente também aparecem na pasta dele;
-- Estilos de letra em Configurações › Aparência (Clássico, Moderno, Times, Georgia, Windows e Arial).
+- Nova venda arrumada: nenhum campo fica cortado ou escondido, em qualquer tamanho de janela;
+- Venda começa com 1 comprador; o 2º entra pelo botão "Adicionar comprador", num bloco separado;
+- Valores e entrada reorganizados em partes: valores, sinal, mensais, intermediárias e chaves;
+- Correção do saldo e pós-obra numa seção própria, separada da corretagem;
+- Corrige o cálculo do pós-obra: a base é a correção do INCC; depois de cada parcela paga, só o saldo que sobra é corrigido por 1% + IGP-M do mês;
+- Editar, recibo e desfazer das parcelas viraram ícones (dá para voltar para texto em Configurações › Aparência);
+- Tema escuro em cinza;
+- Nova fonte Poppins em Configurações › Aparência;
+- Saudação do Início não muda mais a cada clique;
+- Menos números e textos repetidos nas telas.

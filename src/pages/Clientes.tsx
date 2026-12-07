@@ -85,7 +85,7 @@ export default function Clientes({ navegar }: { navegar: Navegar }) {
   return (
     <div className="pagina">
       <div className="cabecalho">
-        <h1 className="titulo">Clientes <span className="contagem-titulo">{lista.length}</span></h1>
+        <h1 className="titulo">Clientes</h1>
         <button className="btn btn-destaque" onClick={() => { setErroCpf(""); setEditando(clienteVazio()); }}>
           <Icone nome="mais" tamanho={18} traco={2.4} /> Novo cliente
         </button>

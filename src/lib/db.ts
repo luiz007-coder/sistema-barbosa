@@ -480,7 +480,7 @@ export async function salvarVenda(f: FichaVenda, id?: number): Promise<number> {
   // Sincroniza as parcelas no lugar (mantém os ids, para os anexos continuarem ligados).
   // As parcelas criadas à mão (avulsas) não são tocadas aqui.
   const existentes = await db.select<{ id: number; tipo: string; numero: number; pago_em: string | null }[]>(
-    `SELECT id, tipo, numero, pago_em FROM parcelas WHERE venda_id = $1 AND avulsa = 0`,
+    `SELECT id, tipo, numero, pago_em FROM parcelas WHERE venda_id = $1 AND avulsa = 0 AND tipo <> 'posobra'`,
     [vendaId]
   );
   const porChave = new Map(existentes.map((p) => [`${p.tipo}:${p.numero}`, p]));
@@ -505,6 +505,8 @@ export async function salvarVenda(f: FichaVenda, id?: number): Promise<number> {
   for (const p of existentes) {
     if (!usadas.has(p.id) && !p.pago_em) await db.execute(`DELETE FROM parcelas WHERE id = $1`, [p.id]);
   }
+  // Pós-obra: as parcelas são montadas pela tela da venda (dependem do INCC e do IGP-M). Sem pós-obra, saem as em aberto.
+  if (!f.posObra) await db.execute(`DELETE FROM parcelas WHERE venda_id = $1 AND tipo = 'posobra' AND avulsa = 0 AND pago_em IS NULL`, [vendaId]);
   await renumerarAvulsas(vendaId);
   return vendaId;
 }
@@ -552,15 +554,35 @@ export async function excluirParcelaAvulsa(p: Parcela) {
   await renumerarAvulsas(p.venda_id);
 }
 
-/** Grava os valores recalculados das parcelas pós-obra em aberto (quando sai o IGP-M do mês). */
-export async function atualizarValoresPosObra(vendaId: number, valores: Map<number, number>) {
+/** Cria/atualiza as parcelas do pós-obra conforme o cálculo (só mexe nas em aberto). Devolve se mudou algo. */
+export async function sincronizarPosObra(vendaId: number, linhas: { numero: number; vencimento: string; valor: number }[]): Promise<boolean> {
   const db = await getDb();
-  for (const [numero, valor] of valores) {
-    await db.execute(
-      `UPDATE parcelas SET valor = $1 WHERE venda_id = $2 AND tipo = 'posobra' AND numero = $3 AND pago_em IS NULL AND avulsa = 0 AND valor <> $1`,
-      [valor, vendaId, numero]
-    );
+  const atuais = await db.select<{ id: number; numero: number; vencimento: string; valor: number; pago_em: string | null; total: number }[]>(
+    `SELECT id, numero, vencimento, valor, pago_em, total FROM parcelas WHERE venda_id = $1 AND tipo = 'posobra' AND avulsa = 0`,
+    [vendaId]
+  );
+  const total = linhas.length;
+  let mudou = false;
+  for (const l of linhas) {
+    const a = atuais.find((x) => x.numero === l.numero);
+    if (!a) {
+      await db.execute(`INSERT INTO parcelas (venda_id, tipo, numero, total, vencimento, valor) VALUES ($1,'posobra',$2,$3,$4,$5)`, [vendaId, l.numero, total, l.vencimento, l.valor]);
+      mudou = true;
+    } else if (!a.pago_em && (a.valor !== l.valor || a.vencimento !== l.vencimento || a.total !== total)) {
+      await db.execute(`UPDATE parcelas SET valor = $1, vencimento = $2, total = $3 WHERE id = $4`, [l.valor, l.vencimento, total, a.id]);
+      mudou = true;
+    } else if (a.pago_em && a.total !== total) {
+      await db.execute(`UPDATE parcelas SET total = $1 WHERE id = $2`, [total, a.id]);
+      mudou = true;
+    }
   }
+  for (const a of atuais) {
+    if (a.numero > total && !a.pago_em) {
+      await db.execute(`DELETE FROM parcelas WHERE id = $1`, [a.id]);
+      mudou = true;
+    }
+  }
+  return mudou;
 }
 
 export async function excluirVenda(id: number) {

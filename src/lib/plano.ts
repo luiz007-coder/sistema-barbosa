@@ -20,9 +20,10 @@ export interface PlanoVenda {
   temCorretagem: boolean;
   pctCorretagem: number;
   entrega: string; // 'AAAA-MM'
-  // Pós-obra: parte do saldo paga direto à construtora depois das chaves, corrigida todo mês por juros + IGP-M.
+  // Pós-obra: a correção do INCC (ou do índice da venda) paga à construtora depois das chaves.
+  // O saldo que sobra é corrigido todo mês por um % fixo (ex.: 1%) + IGP-M do mês.
   posObra: boolean;
-  posValor: number; // centavos (antes da correção)
+  posValor: number; // centavos digitados; 0 = automático (a correção do índice)
   posParcelas: number;
   posInicio: string; // 'AAAA-MM' da 1ª parcela
   posJuros: number; // % ao mês
@@ -41,8 +42,8 @@ export interface ParcelaGerada {
 export interface Resumo {
   entrada: number;
   saldoRemanescente: number; // o que sobra depois da entrada (ex.: 80%)
-  posObra: number; // parte do saldo paga no pós-obra (sem correção)
-  financiamento: number; // parte do saldo financiada no banco
+  posObra: number; // valor digitado do pós-obra (0 = automático, vem da correção do índice)
+  financiamento: number; // saldo financiado no banco
   totalMensais: number;
   totalIntermediarias: number;
   chaves: number;
@@ -57,8 +58,8 @@ export function resumir(p: PlanoVenda): Resumo {
   const pctE = Math.min(100, Math.max(0, p.pctEntrada || 0));
   const entrada = Math.round((p.valor * pctE) / 100);
   const saldoRemanescente = p.valor - entrada;
-  const posObra = p.posObra ? Math.min(saldoRemanescente, Math.max(0, p.posValor || 0)) : 0;
-  const financiamento = saldoRemanescente - posObra;
+  const posObra = p.posObra ? Math.max(0, p.posValor || 0) : 0;
+  const financiamento = saldoRemanescente;
   const qtd = Math.max(0, Math.round(p.qtdMensais));
   const totalIntermediarias = p.intermediarias.reduce((a, i) => a + (i.valor || 0), 0);
   const chaves = Math.max(0, p.chaves || 0);
@@ -134,16 +135,6 @@ export function gerarParcelas(p: PlanoVenda): ParcelaGerada[] {
     const [a, m] = p.entrega.split("-").map(Number);
     out.push({ tipo: "chaves", numero: 1, total: 1, vencimento: vencimentoNoMes(a, m, p.diaPagamento), valor: r.chaves });
   }
-  if (r.posObra > 0 && p.posParcelas > 0) {
-    const inicio = /^\d{4}-\d{2}/.test(p.posInicio) ? p.posInicio.slice(0, 7) : /^\d{4}-\d{2}/.test(p.entrega) ? mesSeguinte(p.entrega) : "";
-    if (inicio) {
-      // Valores projetados só com os juros; o IGP-M de cada mês entra quando sai (ver calcularPosObra).
-      for (const l of calcularPosObra({ base: r.posObra, parcelas: p.posParcelas, inicio, juros: p.posJuros, igpm: () => null }).linhas) {
-        const [a, m] = l.mes.split("-").map(Number);
-        out.push({ tipo: "posobra", numero: l.numero, total: p.posParcelas, vencimento: vencimentoNoMes(a, m, p.diaPagamento), valor: l.parcela });
-      }
-    }
-  }
   if (r.financiamento > 0 && /^\d{4}-\d{2}/.test(p.entrega)) {
     const [a, m] = p.entrega.split("-").map(Number);
     out.push({ tipo: "financiamento", numero: 1, total: 1, vencimento: vencimentoNoMes(a, m, p.diaPagamento), valor: r.financiamento });
@@ -200,8 +191,10 @@ export interface LinhaPosObra {
 }
 
 /**
- * Todo mês o saldo é corrigido por juros (ex.: 1%) + IGP-M do mês anterior. IGP-M negativo conta como zero.
- * A parcela do mês é o saldo corrigido dividido pelas parcelas que faltam. Parcelas já pagas entram pelo valor pago.
+ * Pós-obra: no 1º mês paga a parcela sobre o valor-base. Do 2º mês em diante, o saldo que sobrou
+ * é corrigido por um % fixo (ex.: 1%) + IGP-M do mês anterior (IGP-M negativo conta zero), e a parcela
+ * é esse saldo dividido pelas parcelas que faltam. Parcelas já pagas entram pelo valor pago.
+ * Ex.: base 10.000, pagou 1.600 → sobram 8.400, que no mês seguinte viram 8.400 + 1% + IGP-M.
  */
 export function calcularPosObra(o: {
   base: number;
@@ -218,17 +211,18 @@ export function calcularPosObra(o: {
     const { ano, mes } = somarMeses(o.inicio, k - 1);
     const mesStr = `${ano}-${String(mes).padStart(2, "0")}`;
     const referencia = mesAnterior(mesStr);
-    const ig = o.igpm(referencia);
-    const taxa = (o.juros || 0) + Math.max(0, ig?.valor ?? 0);
+    const ig = k > 1 ? o.igpm(referencia) : null;
+    const taxa = k > 1 ? (o.juros || 0) + Math.max(0, ig?.valor ?? 0) : 0;
     const correcao = Math.round((saldo * taxa) / 100);
-    const corrigido = saldo + correcao;
+    const saldoAntes = saldo + correcao;
     const pagoValor = o.pagos?.get(k);
-    const parcela = pagoValor ?? (k === n ? corrigido : Math.round(corrigido / (n - k + 1)));
+    const parcela = pagoValor ?? (k === n ? saldoAntes : Math.round(saldoAntes / (n - k + 1)));
+    const saldoDepois = Math.max(0, saldoAntes - parcela);
     linhas.push({
-      numero: k, mes: mesStr, referencia, igpm: ig ? ig.valor : null, fonte: ig ? ig.fonte : "a divulgar",
-      taxa, saldoAntes: saldo, correcao, parcela, pago: pagoValor !== undefined, saldoDepois: Math.max(0, corrigido - parcela),
+      numero: k, mes: mesStr, referencia, igpm: ig ? ig.valor : null, fonte: k === 1 ? "bcb" : ig ? ig.fonte : "a divulgar",
+      taxa, saldoAntes, correcao, parcela, pago: pagoValor !== undefined, saldoDepois,
     });
-    saldo = Math.max(0, corrigido - parcela);
+    saldo = saldoDepois;
   }
   const total = linhas.reduce((a, l) => a + l.parcela, 0);
   return { linhas, total, diferenca: total - Math.max(0, Math.round(o.base)) };

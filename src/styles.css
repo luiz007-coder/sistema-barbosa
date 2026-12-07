@@ -4,6 +4,11 @@
   font-display: swap;
 }
 
+/* Poppins (SIL Open Font License 1.1), embutida para funcionar sem internet */
+@font-face { font-family: "Poppins"; font-weight: 400; font-display: swap; src: url("./assets/fonts/poppins-400.woff2") format("woff2"); }
+@font-face { font-family: "Poppins"; font-weight: 500; font-display: swap; src: url("./assets/fonts/poppins-500.woff2") format("woff2"); }
+@font-face { font-family: "Poppins"; font-weight: 600; font-display: swap; src: url("./assets/fonts/poppins-600.woff2") format("woff2"); }
+
 /* ---------- Tokens ---------- */
 :root {
   --base: 18px;
@@ -677,3 +682,72 @@ h1.titulo { font-size: 1.95em; line-height: 1.15; }
 }
 .modal { padding: 22px 26px; gap: 14px; }
 .modal .separador { margin: 2px 0; }
+
+/* =====================================================================
+   0.4.1
+   ===================================================================== */
+/* Tema escuro em cinza neutro (sem azul) */
+:root[data-tema="escuro"] {
+  --bg: #18181a;
+  --sidebar: #131315;
+  --superficie: #202023;
+  --borda: #2f2f33;
+  --borda-forte: #47474d;
+  --ativo: #2b2b2f;
+  --texto: #ededef;
+  --texto2: #c9c9ce;
+  --mudo: #9b9ba3;
+  --escuro: #2a2a2e;
+  --escuro2: #3a3a3f;
+  --escuro-mudo: #a5a5ad;
+  --primario-bg: #ededef;
+  --primario-fg: #18181a;
+}
+:root[data-tema="escuro"] .sidebar { --padrao-c1: #131315; --padrao-c2: #151517; --padrao-c3: #141416; }
+:root[data-tema="escuro"] .painel-versao::before { --padrao-c1: #202023; --padrao-c2: #252528; --padrao-c3: #222225; }
+:root[data-tema="escuro"] .painel-versao { background: #202023; }
+
+/* Voltar com chevron */
+.voltar { display: inline-flex; align-items: center; gap: 4px; }
+
+/* Ações das parcelas em ícone */
+.btn-acao { width: 34px; height: 34px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--mudo); flex-shrink: 0; }
+.btn-acao:hover { background: var(--ativo); color: var(--texto); }
+.btn-acao.perigo:hover { background: var(--vermelho-bg); color: var(--vermelho); }
+.btn-acao:disabled { opacity: 0.5; cursor: default; }
+
+/* Grade que se ajusta à largura: nada fica espremido nem escondido */
+.grade-auto { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 14px 16px; align-items: start; }
+.grade-auto.largo { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+.grade-auto .span-2 { grid-column: span 2; }
+@media (max-width: 1100px) { .grade-auto .span-2 { grid-column: 1 / -1; } }
+.linha-escolhas { display: flex; flex-wrap: wrap; gap: 16px 28px; }
+.linha-escolhas .campo { flex: 0 1 auto; }
+.vaga-campo .segmentado button { padding: 0 14px; }
+
+/* Partes de um bloco */
+.subgrupo { display: flex; flex-direction: column; gap: 10px; padding-top: 14px; border-top: 1px solid var(--borda); }
+.subgrupo:first-of-type { padding-top: 0; border-top: 0; }
+.subgrupo-titulo { font-size: 0.84em; font-weight: 600; color: var(--texto2); }
+.bloco { gap: 16px; padding: 22px 24px; }
+
+/* Botão de adicionar comprador */
+.btn-adicionar { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 52px; border: 1.5px dashed var(--borda-forte); border-radius: var(--raio); background: transparent; color: var(--texto2); font-weight: 500; }
+.btn-adicionar:hover { border-color: var(--ambar); color: var(--texto); background: var(--superficie); }
+
+/* Formulários em janela: mais compactos, para caber sem rolar em telas menores */
+.modal { font-size: 0.94em; }
+.modal .campo { gap: 4px; }
+.modal .campo input, .modal .campo select, .modal .entrada { min-height: 38px; font-size: 0.95rem; }
+.modal .campo textarea { min-height: 56px; }
+.modal .segmentado button, .modal .escolhas button { min-height: 34px; }
+.modal .btn { min-height: 38px; }
+.modal .grade-4, .modal .grade-3, .modal .grade-2 { gap: 8px 12px; }
+.modal .titulo-grupo { margin: 0; }
+@media (max-height: 820px) {
+  .modal { padding: 16px 22px; gap: 10px; max-height: 98vh; }
+  .modal-fundo { padding: 8px; }
+  .modal .modal-topo h2 { font-size: 1.25em; }
+  .modal .dica { display: none; }
+}
+:root[data-fonte="poppins"] .marca-nome, :root[data-fonte="arial"] .marca-nome, :root[data-fonte="windows"] .marca-nome, :root[data-fonte="moderno"] .marca-nome { font-size: 0.9em; letter-spacing: -0.01em; }

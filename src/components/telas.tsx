@@ -83,7 +83,7 @@ export function TelaAtualizacao({ info, versaoAtual, aoFechar, aoTentarDeNovo }:
           <>
             <div className="versoes">
               <span className="versao">{versaoAtual || "atual"}</span>
-              <span aria-hidden="true" className="mudo">→</span>
+              <span aria-hidden="true" className="mudo"><Icone nome="direita" tamanho={15} traco={2.2} /></span>
               <span className="versao nova">{info.update.version}</span>
             </div>
             {info.update.body && (

@@ -39,7 +39,7 @@ export default function Vendas({ navegar }: { navegar: Navegar }) {
   return (
     <div className="pagina">
       <div className="cabecalho">
-        <h1 className="titulo">Vendas <span className="contagem-titulo">{vendas.length}</span></h1>
+        <h1 className="titulo">Vendas</h1>
         <div className="linha">
           {vendas.length > 0 && (
             <button className="btn" disabled={gerando} onClick={() => gerar(async () => (await import("../lib/comprovantes")).relacaoVendas(lista))}>

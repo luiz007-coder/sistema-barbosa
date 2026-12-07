@@ -8,7 +8,7 @@ import {
 } from "../lib/db";
 import { apto, brl, brlCurto, data, hojeISO, isoDe, mes, mesAtualISO } from "../lib/format";
 import { nomeParcela } from "../lib/plano";
-import { Icone, iniciais, mensagemErro, useFeedback } from "../components/ui";
+import { Icone, iniciais, mensagemErro, useFeedback, AcaoParcela } from "../components/ui";
 import { FalhaCarregar } from "../components/telas";
 import { useComprovante } from "../components/comprovante";
 import { compradoresDa, ListaAnexos, ModalAnexar, ModalPagamento } from "../components/pagamento";
@@ -233,7 +233,7 @@ export default function Pastas({ navegar, caminho }: { navegar: Navegar; caminho
             nome: nomeParcela(p.tipo, p.numero, p.total),
             sub: `Pago em ${data(p.pago_em)}${p.forma ? ` · ${p.forma}` : ""}${anexosDe(p.id) ? ` · ${anexosDe(p.id)} anexo(s)` : ""}`,
             direita: brl(p.valor_pago ?? p.valor),
-            acao: <button className="btn" style={{ minHeight: 36 }} disabled={gerando} onClick={() => gerar(async (em) => (await comp()).recibo(venda, p, em))}>Recibo</button>,
+            acao: <AcaoParcela icone="recibo" texto="Recibo" disabled={gerando} onClick={() => gerar(async (em) => (await comp()).recibo(venda, p, em))} />,
           }))}
         />
       );

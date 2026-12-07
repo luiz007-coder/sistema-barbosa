@@ -18,6 +18,7 @@ export interface Configuracoes {
   // Aparência
   tamanhoLetra: "normal" | "grande" | "extra";
   fonte: EstiloLetra;
+  acoesParcela: "icones" | "texto";
   tema: "claro" | "escuro" | "sistema";
   altoContraste: boolean;
   reduzirAnimacoes: boolean;
@@ -59,6 +60,7 @@ export const PADRAO: Configuracoes = {
   ultimoBackup: "",
   tamanhoLetra: "grande",
   fonte: "classico",
+  acoesParcela: "icones",
   tema: "claro",
   altoContraste: false,
   reduzirAnimacoes: false,
@@ -97,11 +99,13 @@ const TAMANHOS = { normal: "16px", grande: "18px", extra: "21px" };
 
 const INTER = 'Inter, system-ui, -apple-system, "Segoe UI", sans-serif';
 const SERIF = '"Source Serif 4", Georgia, serif';
+const POPPINS = 'Poppins, Inter, system-ui, sans-serif';
 
 /** Estilos de letra do app: títulos (--serif) e texto (--sans). */
 export const ESTILOS_LETRA = {
   classico: { nome: "Clássico", desc: "Títulos com serifa, texto limpo", titulo: SERIF, texto: INTER },
   moderno: { nome: "Moderno", desc: "Tudo em Inter", titulo: INTER, texto: INTER },
+  poppins: { nome: "Poppins", desc: "Arredondada e limpa", titulo: POPPINS, texto: POPPINS },
   times: { nome: "Times", desc: "Times New Roman, cara de documento", titulo: '"Times New Roman", Times, serif', texto: '"Times New Roman", Times, serif' },
   georgia: { nome: "Georgia", desc: "Serifada e bem legível", titulo: "Georgia, serif", texto: "Georgia, serif" },
   windows: { nome: "Windows", desc: "Segoe UI, a letra do Windows", titulo: '"Segoe UI", system-ui, sans-serif', texto: '"Segoe UI", system-ui, sans-serif' },
@@ -115,6 +119,7 @@ function aplicarNaTela(c: Configuracoes) {
   const estilo = ESTILOS_LETRA[c.fonte] ?? ESTILOS_LETRA.classico;
   root.style.setProperty("--serif", estilo.titulo);
   root.style.setProperty("--sans", estilo.texto);
+  root.dataset.fonte = c.fonte;
   const escuro = c.tema === "escuro" || (c.tema === "sistema" && window.matchMedia("(prefers-color-scheme: dark)").matches);
   root.dataset.tema = escuro ? "escuro" : "claro";
   root.dataset.contraste = c.altoContraste ? "alto" : "normal";

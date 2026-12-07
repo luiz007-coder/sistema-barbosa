@@ -343,6 +343,16 @@ function Aparencia() {
           })}
         </div>
       </Grupo>
+      <Grupo titulo="Botões das parcelas">
+        <Opcao titulo="Editar, recibo e desfazer" desc="Como aparecem na lista de pagamentos">
+          <Segmentado
+            rotulo="Botões das parcelas"
+            valor={cfg.acoesParcela}
+            opcoes={[{ valor: "icones", rotulo: "Ícones" }, { valor: "texto", rotulo: "Texto" }]}
+            aoMudar={(v) => set("acoesParcela", v)}
+          />
+        </Opcao>
+      </Grupo>
       <Grupo titulo="Conforto">
         <Opcao titulo="Alto contraste" desc="Cores mais fortes, mais fácil de ler">
           <Switch rotulo="Alto contraste" ligado={cfg.altoContraste} aoMudar={(v) => set("altoContraste", v)} />

@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { Navegar } from "../App";
 import { ASSINATURAS, buscarVenda, Cliente, clienteVazio, DadosCliente, Empreendimento, FichaVenda, listarClientes, listarEmpreendimentos, PAPEIS, salvarVenda } from "../lib/db";
 import { buscarCEP, cpfValido, ESTADOS_CIVIS, mascaraCEP, mascaraCPF, mascaraTelefone, UFS } from "../lib/documentos";
 import { apto, brl, hojeISO, lerNumero, mes, pct } from "../lib/format";
-import { calcularPosObra, mesSeguinte, resumir, somarMeses } from "../lib/plano";
+import { mesSeguinte, resumir, somarMeses } from "../lib/plano";
 import { Autocomplete, CampoDinheiro, Icone, mensagemErro, Segmentado, useFeedback } from "../components/ui";
 import { useComprovante } from "../components/comprovante";
 
@@ -79,6 +79,7 @@ export default function NovaVenda({ navegar, id }: { navegar: Navegar; id?: numb
   const [erros, setErros] = useState<Record<string, string>>({});
   const [salvando, setSalvando] = useState(false);
   const [mesmoEndereco, setMesmoEndereco] = useState(true);
+  const [temSegundo, setTemSegundo] = useState(false);
   const [suiteOriginal, setSuiteOriginal] = useState("");
   const { gerar, gerando } = useComprovante();
 
@@ -95,6 +96,7 @@ export default function NovaVenda({ navegar, id }: { navegar: Navegar; id?: numb
       const paraFicha = (c: Cliente | null): DadosCliente => (c ? { ...clienteVazio(), ...c } : clienteVazio());
       const [c1, c2] = v.compradores;
       setMesmoEndereco(!c2 || !c2.endereco || (c2.endereco === c1?.endereco && c2.cep === c1?.cep));
+      setTemSegundo(!!c2);
       setF({
         empreendimento: v.empreendimento ?? "",
         unidade: v.unidade,
@@ -157,12 +159,7 @@ export default function NovaVenda({ navegar, id }: { navegar: Navegar; id?: numb
   }, [calcula, restoMensais, f.qtdMensais, f.mensal]);
 
   const CAMPOS_PLANO: (keyof FichaVenda)[] = ["valor", "pctEntrada", "sinal", "intermediarias", "chaves"];
-  // Pós-obra acompanha o saldo enquanto ninguém mexeu no valor (ou ele era o saldo todo).
-  const saldoAnterior = useRef(r.saldoRemanescente);
-  useEffect(() => {
-    if (f.posObra && f.posValor === saldoAnterior.current) setF((a) => ({ ...a, posValor: r.saldoRemanescente }));
-    saldoAnterior.current = r.saldoRemanescente;
-  }, [r.saldoRemanescente]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const set = <K extends keyof FichaVenda>(k: K, v: FichaVenda[K]) => {
     if (CAMPOS_PLANO.includes(k)) setCalcula((c) => c ?? "mensal");
     setF((a) => ({ ...a, [k]: v }));
@@ -176,6 +173,7 @@ export default function NovaVenda({ navegar, id }: { navegar: Navegar; id?: numb
   /** O 2º comprador herda o endereço do 1º quando "mesmo endereço" está marcado. */
   function fichaParaSalvar(): FichaVenda {
     const c1 = f.comprador1;
+    if (!temSegundo) return { ...f, comprador2: clienteVazio() };
     return mesmoEndereco && f.comprador2.nome.trim()
       ? { ...f, comprador2: { ...f.comprador2, cep: c1.cep, endereco: c1.endereco, numero: c1.numero, bairro: c1.bairro, cidade: c1.cidade, uf: c1.uf } }
       : f;
@@ -219,15 +217,12 @@ export default function NovaVenda({ navegar, id }: { navegar: Navegar; id?: numb
     const desta = id && suiteOriginal === tipo ? 1 : 0;
     return { total, ocupadas: vendidas - desta + (f.suite === tipo ? 1 : 0) };
   };
-  const posPrevia = f.posObra && r.posObra > 0
-    ? calcularPosObra({ base: r.posObra, parcelas: f.posParcelas, inicio: f.posInicio || (f.entrega ? mesSeguinte(f.entrega) : proximoMes()), juros: f.posJuros, igpm: () => null })
-    : null;
 
   return (
     <div className="pagina">
       <div className="cabecalho">
         <div>
-          {id && <button className="voltar" onClick={() => navegar({ pagina: "contrato", id })}>← Voltar à venda</button>}
+          {id && <button className="voltar" onClick={() => navegar({ pagina: "contrato", id })}><Icone nome="esquerda" tamanho={15} traco={2.2} /> Voltar à venda</button>}
           <h1 className="titulo">{id ? "Editar venda" : "Nova venda"}</h1>
         </div>
       </div>
@@ -244,7 +239,7 @@ export default function NovaVenda({ navegar, id }: { navegar: Navegar; id?: numb
         >
           <section className="bloco">
             <h2 className="bloco-titulo">Imóvel</h2>
-            <div className="grade-4">
+            <div className="grade-auto">
               <label className="campo span-2">
                 Empreendimento
                 <Autocomplete
@@ -265,8 +260,21 @@ export default function NovaVenda({ navegar, id }: { navegar: Navegar; id?: numb
                 Andar
                 <input value={f.andar} onChange={(e) => set("andar", e.target.value)} placeholder="Ex.: 2º" />
               </label>
-
-              <div className="campo span-2">
+              <label className="campo">
+                Área privativa (m²)
+                <CampoNumero valor={f.area} aoMudar={(v) => set("area", v)} />
+              </label>
+              <label className="campo">
+                Data da venda
+                <input type="date" value={f.dataVenda} onChange={(e) => set("dataVenda", e.target.value)} />
+              </label>
+              <label className="campo">
+                Previsão das chaves
+                <input type="month" value={f.entrega} onChange={(e) => set("entrega", e.target.value)} />
+              </label>
+            </div>
+            <div className="linha-escolhas">
+              <div className="campo">
                 Suíte
                 <Segmentado
                   rotulo="Suíte"
@@ -283,14 +291,10 @@ export default function NovaVenda({ navegar, id }: { navegar: Navegar; id?: numb
                   ) : null;
                 })()}
               </div>
-              <label className="campo">
-                Área privativa (m²)
-                <CampoNumero valor={f.area} aoMudar={(v) => set("area", v)} />
-              </label>
               <div className="campo">
                 Vagas
                 <div className="vaga-campo">
-                  <CampoNumero aria-label="Quantidade de vagas" style={{ width: 52, flexShrink: 0 }} valor={f.vagas} aoMudar={(v) => set("vagas", Math.round(v))} />
+                  <CampoNumero aria-label="Quantidade de vagas" style={{ width: 56, flexShrink: 0 }} valor={f.vagas} aoMudar={(v) => set("vagas", Math.round(v))} />
                   <Segmentado
                     rotulo="Cobertura da vaga"
                     valor={f.vagasCobertura === "descoberta" ? "descoberta" : "coberta"}
@@ -299,16 +303,7 @@ export default function NovaVenda({ navegar, id }: { navegar: Navegar; id?: numb
                   />
                 </div>
               </div>
-
-              <label className="campo">
-                Data da venda
-                <input type="date" value={f.dataVenda} onChange={(e) => set("dataVenda", e.target.value)} />
-              </label>
-              <label className="campo">
-                Previsão das chaves
-                <input type="month" value={f.entrega} onChange={(e) => set("entrega", e.target.value)} />
-              </label>
-              <div className="campo span-2">
+              <div className="campo">
                 Assinatura
                 <Segmentado
                   rotulo="Assinatura"
@@ -321,20 +316,30 @@ export default function NovaVenda({ navegar, id }: { navegar: Navegar; id?: numb
           </section>
 
           <section className="bloco">
-            <h2 className="bloco-titulo">Compradores</h2>
-            <Comprador titulo="1º comprador" papel={f.papel1} aoMudarPapel={(p) => set("papel1", p)} valor={f.comprador1} clientes={clientes} aoMudar={(c) => set("comprador1", c)} erroNome={erros.nome1} erroCPF={erros.cpf1} comEndereco />
-            <Comprador titulo="2º comprador" opcional papel={f.papel2} aoMudarPapel={(p) => set("papel2", p)} valor={f.comprador2} clientes={clientes} aoMudar={(c) => set("comprador2", c)} erroCPF={erros.cpf2} comEndereco={!mesmoEndereco}>
-              <label className="caixa-marcar">
-                <input type="checkbox" checked={mesmoEndereco} onChange={(e) => setMesmoEndereco(e.target.checked)} />
-                Mesmo endereço do 1º comprador
-              </label>
-            </Comprador>
+            <Comprador titulo={temSegundo ? "1º comprador" : "Comprador"} papel={f.papel1} aoMudarPapel={(p) => set("papel1", p)} valor={f.comprador1} clientes={clientes} aoMudar={(c) => set("comprador1", c)} erroNome={erros.nome1} erroCPF={erros.cpf1} comEndereco />
           </section>
 
+          {temSegundo ? (
+            <section className="bloco">
+              <Comprador
+                titulo="2º comprador"
+                extra={<button type="button" className="btn-link" onClick={() => { setTemSegundo(false); set("comprador2", { ...clienteVazio(), estado_civil: "Casado(a)" }); }}>Remover</button>} papel={f.papel2} aoMudarPapel={(p) => set("papel2", p)} valor={f.comprador2} clientes={clientes} aoMudar={(c) => set("comprador2", c)} erroCPF={erros.cpf2} comEndereco={!mesmoEndereco}>
+                <label className="caixa-marcar">
+                  <input type="checkbox" checked={mesmoEndereco} onChange={(e) => setMesmoEndereco(e.target.checked)} />
+                  Mesmo endereço do 1º comprador
+                </label>
+              </Comprador>
+            </section>
+          ) : (
+            <button type="button" className="btn-adicionar" onClick={() => setTemSegundo(true)}>
+              <Icone nome="mais" tamanho={18} traco={2.2} /> Adicionar comprador
+            </button>
+          )}
+
           <section className="bloco">
-            <h2 className="bloco-titulo">Valores e entrada</h2>
-            <div className="grade-4">
-              <label className="campo span-2">
+            <h2 className="bloco-titulo">Valores</h2>
+            <div className="grade-auto largo">
+              <label className="campo">
                 Valor do imóvel (R$)
                 <CampoDinheiro className="grande num" valor={f.valor} aoMudar={(v) => set("valor", v)} aria-invalid={!!erros.valor} />
                 {erros.valor && <span className="erro">{erros.valor}</span>}
@@ -344,104 +349,123 @@ export default function NovaVenda({ navegar, id }: { navegar: Navegar; id?: numb
                 <CampoNumero className="grande" valor={f.pctEntrada} aoMudar={(v) => set("pctEntrada", v)} />
               </label>
               <div className="campo">
-                Saldo remanescente ({pct(pctFin)})
-                <div className="valor-fixo num" title={`${pct(pctFin)} do valor`}>{brl(r.saldoRemanescente)}</div>
+                Saldo remanescente
+                <div className="valor-fixo num">{brl(r.saldoRemanescente)}<span className="mudo">{pct(pctFin)}</span></div>
               </div>
-
               <label className="campo">
-                Sinal (R$)
-                <CampoDinheiro className="num" valor={f.sinal} aoMudar={(v) => set("sinal", v)} />
+                Banco do financiamento
+                <input type="text" value={f.banco} onChange={(e) => set("banco", e.target.value)} placeholder="Opcional" />
               </label>
-              <label className="campo">
-                Data do sinal
-                <input type="date" value={f.sinalData} onChange={(e) => set("sinalData", e.target.value)} />
-              </label>
-              <label className="campo">
-                Nº de mensais
-                <CampoNumero valor={f.qtdMensais} aoMudar={(v) => { setCalcula("mensal"); set("qtdMensais", Math.round(v)); }} />
-                {calcula === "qtd" && <span className="dica">calculado</span>}
-              </label>
-              <label className="campo">
-                Valor da mensal (R$)
-                <CampoDinheiro className="num" valor={f.mensal} aoMudar={(v) => { setCalcula("qtd"); set("mensal", v); }} />
-                {calcula === "mensal" && f.mensal > 0 && <span className="dica">calculado</span>}
-              </label>
-
-              <label className="campo">
-                1ª mensal em
-                <input type="month" value={f.primeiraMensal} onChange={(e) => set("primeiraMensal", e.target.value)} aria-invalid={!!erros.primeiraMensal} />
-                {erros.primeiraMensal && <span className="erro">{erros.primeiraMensal}</span>}
-              </label>
-              <label className="campo">
-                Dia do pagamento
-                <CampoNumero valor={f.diaPagamento} aoMudar={(v) => set("diaPagamento", Math.round(v))} aria-invalid={!!erros.dia} />
-                {erros.dia && <span className="erro">{erros.dia}</span>}
-              </label>
-              <label className="campo span-2">
-                Parcela das chaves (R$)
-                <CampoDinheiro className="num" valor={f.chaves} aoMudar={(v) => set("chaves", v)} placeholder="Opcional" />
-              </label>
-            </div>
-
-            <div className="intermediarias">
-              {f.intermediarias.map((it, i) => (
-                <div key={i} className="linha" style={{ flexWrap: "nowrap" }}>
-                  <span className="mudo pequeno" style={{ width: 110, flexShrink: 0 }}>Intermediária {i + 1}</span>
-                  <input
-                    type="month"
-                    className="entrada"
-                    style={{ flex: "1 1 160px", width: "auto" }}
-                    aria-label={`Mês da intermediária ${i + 1}`}
-                    value={it.data}
-                    onChange={(e) => set("intermediarias", f.intermediarias.map((x, j) => (j === i ? { ...x, data: e.target.value } : x)))}
-                  />
-                  <CampoDinheiro
-                    className="entrada num"
-                    style={{ flex: "1 1 160px", width: "auto" }}
-                    aria-label={`Valor da intermediária ${i + 1}`}
-                    valor={it.valor}
-                    aoMudar={(v) => set("intermediarias", f.intermediarias.map((x, j) => (j === i ? { ...x, valor: v } : x)))}
-                  />
-                  <button type="button" className="btn btn-icone" aria-label={`Remover intermediária ${i + 1}`} onClick={() => set("intermediarias", f.intermediarias.filter((_, j) => j !== i))}>
-                    <Icone nome="fechar" tamanho={18} traco={2} />
-                  </button>
-                </div>
-              ))}
-              <button type="button" className="btn-link" onClick={() => set("intermediarias", [...f.intermediarias, { data: "", valor: 0 }])}>
-                + Intermediária
-              </button>
             </div>
           </section>
 
           <section className="bloco">
-            <div className="bloco-topo">
-              <h2 className="bloco-titulo">Pós-obra</h2>
-              <Segmentado
-                rotulo="Tem pós-obra?"
-                valor={f.posObra ? "sim" : "nao"}
-                opcoes={[{ valor: "nao", rotulo: "Não" }, { valor: "sim", rotulo: "Sim" }]}
-                aoMudar={(v) => {
-                  const liga = v === "sim";
-                  setF((a) => ({
-                    ...a,
-                    posObra: liga,
-                    posValor: liga && !a.posValor ? r.saldoRemanescente : a.posValor,
-                    posInicio: liga && !a.posInicio && a.entrega ? mesSeguinte(a.entrega) : a.posInicio,
-                  }));
-                }}
-              />
+            <h2 className="bloco-titulo">Como a entrada será paga</h2>
+            <div className="subgrupo">
+              <span className="subgrupo-titulo">Sinal</span>
+              <div className="grade-auto">
+                <label className="campo">
+                  Valor (R$)
+                  <CampoDinheiro className="num" valor={f.sinal} aoMudar={(v) => set("sinal", v)} />
+                </label>
+                <label className="campo">
+                  Data
+                  <input type="date" value={f.sinalData} onChange={(e) => set("sinalData", e.target.value)} />
+                </label>
+              </div>
+            </div>
+            <div className="subgrupo">
+              <span className="subgrupo-titulo">Mensais</span>
+              <div className="grade-auto">
+                <label className="campo">
+                  Quantidade
+                  <CampoNumero valor={f.qtdMensais} aoMudar={(v) => { setCalcula("mensal"); set("qtdMensais", Math.round(v)); }} />
+                  {calcula === "qtd" && <span className="dica">calculado</span>}
+                </label>
+                <label className="campo">
+                  Valor (R$)
+                  <CampoDinheiro className="num" valor={f.mensal} aoMudar={(v) => { setCalcula("qtd"); set("mensal", v); }} />
+                  {calcula === "mensal" && f.mensal > 0 && <span className="dica">calculado</span>}
+                </label>
+                <label className="campo">
+                  1ª mensal em
+                  <input type="month" value={f.primeiraMensal} onChange={(e) => set("primeiraMensal", e.target.value)} aria-invalid={!!erros.primeiraMensal} />
+                  {erros.primeiraMensal && <span className="erro">{erros.primeiraMensal}</span>}
+                </label>
+                <label className="campo">
+                  Dia do pagamento
+                  <CampoNumero valor={f.diaPagamento} aoMudar={(v) => set("diaPagamento", Math.round(v))} aria-invalid={!!erros.dia} />
+                  {erros.dia && <span className="erro">{erros.dia}</span>}
+                </label>
+              </div>
+            </div>
+            <div className="subgrupo">
+              <span className="subgrupo-titulo">Intermediárias e chaves</span>
+              <div className="intermediarias">
+                {f.intermediarias.map((it, i) => (
+                  <div key={i} className="linha" style={{ flexWrap: "nowrap" }}>
+                    <input
+                      type="month"
+                      className="entrada"
+                      style={{ flex: "1 1 160px", width: "auto" }}
+                      aria-label={`Mês da intermediária ${i + 1}`}
+                      value={it.data}
+                      onChange={(e) => set("intermediarias", f.intermediarias.map((x, j) => (j === i ? { ...x, data: e.target.value } : x)))}
+                    />
+                    <CampoDinheiro
+                      className="entrada num"
+                      style={{ flex: "1 1 160px", width: "auto" }}
+                      aria-label={`Valor da intermediária ${i + 1}`}
+                      valor={it.valor}
+                      aoMudar={(v) => set("intermediarias", f.intermediarias.map((x, j) => (j === i ? { ...x, valor: v } : x)))}
+                    />
+                    <button type="button" className="btn btn-icone" aria-label={`Remover intermediária ${i + 1}`} onClick={() => set("intermediarias", f.intermediarias.filter((_, j) => j !== i))}>
+                      <Icone nome="fechar" tamanho={18} traco={2} />
+                    </button>
+                  </div>
+                ))}
+                <button type="button" className="btn-link" onClick={() => set("intermediarias", [...f.intermediarias, { data: "", valor: 0 }])}>
+                  + Intermediária
+                </button>
+              </div>
+              <div className="grade-auto">
+                <label className="campo">
+                  Parcela das chaves (R$)
+                  <CampoDinheiro className="num" valor={f.chaves} aoMudar={(v) => set("chaves", v)} placeholder="Opcional" />
+                </label>
+              </div>
+            </div>
+          </section>
+
+          <section className="bloco">
+            <h2 className="bloco-titulo">Correção do saldo</h2>
+            <div className="grade-auto">
+              <label className="campo">
+                Índice
+                <select value={f.indice} onChange={(e) => set("indice", e.target.value)}>
+                  <option>INCC</option>
+                  <option>IPCA</option>
+                  <option>IGP-M</option>
+                  <option>Sem correção</option>
+                </select>
+              </label>
+              <div className="campo">
+                Pós-obra
+                <Segmentado
+                  rotulo="Tem pós-obra?"
+                  valor={f.posObra ? "sim" : "nao"}
+                  opcoes={[{ valor: "nao", rotulo: "Não" }, { valor: "sim", rotulo: "Sim" }]}
+                  aoMudar={(v) => {
+                    const liga = v === "sim";
+                    setF((a) => ({ ...a, posObra: liga, posInicio: liga && !a.posInicio && a.entrega ? mesSeguinte(a.entrega) : a.posInicio }));
+                  }}
+                />
+              </div>
             </div>
             {f.posObra && (
-              <>
-                <div className="grade-4">
-                  <label className="campo">
-                    Valor parcelado (R$)
-                    <CampoDinheiro className="num" valor={f.posValor} aoMudar={(v) => set("posValor", v)} />
-                    {f.posValor > r.saldoRemanescente && <span className="dica erro">Maior que o saldo remanescente</span>}
-                    {f.posValor !== r.saldoRemanescente && f.posValor <= r.saldoRemanescente && (
-                      <button type="button" className="btn-link dica" onClick={() => set("posValor", r.saldoRemanescente)}>Usar o saldo todo</button>
-                    )}
-                  </label>
+              <div className="subgrupo">
+                <span className="subgrupo-titulo">Pós-obra</span>
+                <div className="grade-auto">
                   <label className="campo">
                     Nº de parcelas
                     <CampoNumero valor={f.posParcelas} aoMudar={(v) => set("posParcelas", Math.max(1, Math.round(v)))} />
@@ -451,26 +475,25 @@ export default function NovaVenda({ navegar, id }: { navegar: Navegar; id?: numb
                     <input type="month" value={f.posInicio} onChange={(e) => set("posInicio", e.target.value)} />
                   </label>
                   <label className="campo">
-                    Juros ao mês (%)
+                    Correção mensal (%)
                     <CampoNumero valor={f.posJuros} aoMudar={(v) => set("posJuros", v)} />
                     <span className="dica">+ IGP-M do mês</span>
                   </label>
+                  <label className="campo">
+                    Valor (R$)
+                    <CampoDinheiro className="num" valor={f.posValor} aoMudar={(v) => set("posValor", v)} placeholder="Automático" />
+                    <span className="dica">{f.posValor ? "digitado" : `vazio = correção do ${f.indice === "Sem correção" ? "índice" : f.indice}`}</span>
+                  </label>
                 </div>
-                {posPrevia && (
-                  <p className="nota" style={{ margin: 0 }}>
-                    Só com os juros, a 1ª parcela fica em <b>{brl(posPrevia.linhas[0]?.parcela ?? 0)}</b> e o total em <b>{brl(posPrevia.total)}</b> (+{brl(posPrevia.diferenca)}).
-                    O IGP-M de cada mês entra quando sai (negativo conta zero).{r.financiamento > 0 ? ` O resto do saldo, ${brl(r.financiamento)}, fica no financiamento.` : ""}
-                  </p>
-                )}
-              </>
+              </div>
             )}
           </section>
 
           <section className="bloco">
-            <h2 className="bloco-titulo">Condições</h2>
-            <div className="grade-4">
-              <div className="campo span-2">
-                Corretagem
+            <h2 className="bloco-titulo">Corretagem</h2>
+            <div className="grade-auto">
+              <div className="campo">
+                Tem corretagem?
                 <div className="linha" style={{ gap: 8, flexWrap: "nowrap" }}>
                   <Segmentado
                     rotulo="Tem corretagem?"
@@ -478,35 +501,25 @@ export default function NovaVenda({ navegar, id }: { navegar: Navegar; id?: numb
                     opcoes={[{ valor: "sim", rotulo: "Sim" }, { valor: "nao", rotulo: "Não" }]}
                     aoMudar={(v) => set("temCorretagem", v === "sim")}
                   />
-                  {f.temCorretagem && (
-                    <label className="linha" style={{ gap: 4, flexWrap: "nowrap" }}>
-                      <CampoNumero className="entrada" style={{ width: 64, textAlign: "right" }} aria-label="Percentual da corretagem" valor={f.pctCorretagem} aoMudar={(v) => set("pctCorretagem", v)} />%
-                    </label>
-                  )}
                 </div>
               </div>
-              <label className="campo">
-                Correção do saldo
-                <select value={f.indice} onChange={(e) => set("indice", e.target.value)}>
-                  <option>INCC</option>
-                  <option>IPCA</option>
-                  <option>IGP-M</option>
-                  <option>Sem correção</option>
-                </select>
-              </label>
+              {f.temCorretagem && (
+                <label className="campo">
+                  Percentual (%)
+                  <CampoNumero valor={f.pctCorretagem} aoMudar={(v) => set("pctCorretagem", v)} />
+                  <span className="dica">{brl(r.corretagem)}</span>
+                </label>
+              )}
               <label className="campo">
                 Corretor
                 <input type="text" value={f.corretor} onChange={(e) => set("corretor", e.target.value)} placeholder="Opcional" />
               </label>
-              <label className="campo">
-                Banco
-                <input type="text" value={f.banco} onChange={(e) => set("banco", e.target.value)} placeholder="Opcional" />
-              </label>
-              <label className="campo span-3">
-                Observações
-                <input type="text" value={f.observacoes} onChange={(e) => set("observacoes", e.target.value)} placeholder="Opcional" />
-              </label>
             </div>
+          </section>
+
+          <section className="bloco">
+            <h2 className="bloco-titulo">Observações</h2>
+            <textarea className="entrada" value={f.observacoes} onChange={(e) => set("observacoes", e.target.value)} placeholder="Opcional" style={{ minHeight: 70, padding: "10px 12px" }} aria-label="Observações" />
           </section>
         </form>
 
@@ -522,7 +535,7 @@ export default function NovaVenda({ navegar, id }: { navegar: Navegar; id?: numb
               itens={[
                 [`Entrada · ${pct(f.pctEntrada)}`, brl(r.entrada)],
                 ["Saldo remanescente", brl(r.saldoRemanescente)],
-                ...(r.posObra ? ([["  Pós-obra", brl(r.posObra)], ["  Financiamento", brl(r.financiamento)]] as [string, string][]) : []),
+                ...(f.posObra ? ([["  Pós-obra", r.posObra ? brl(r.posObra) : `correção do ${f.indice}`]] as [string, string][]) : []),
               ]}
             />
             <Linhas
@@ -608,8 +621,9 @@ function Linhas({ itens, total, semBorda }: { itens: [string, string][]; total?:
   );
 }
 
-function Comprador({ titulo, opcional, papel, aoMudarPapel, valor, aoMudar, clientes, erroNome, erroCPF, comEndereco, children }: {
+function Comprador({ titulo, extra, opcional, papel, aoMudarPapel, valor, aoMudar, clientes, erroNome, erroCPF, comEndereco, children }: {
   titulo: string;
+  extra?: React.ReactNode;
   opcional?: boolean;
   papel: string;
   aoMudarPapel: (p: string) => void;
@@ -650,12 +664,13 @@ function Comprador({ titulo, opcional, papel, aoMudarPapel, valor, aoMudar, clie
   return (
     <div className="comprador">
       <div className="comprador-topo">
-        <span>{titulo}{opcional && <span className="mudo" style={{ fontWeight: 400 }}> · opcional</span>}</span>
+        <h2 className="bloco-titulo" style={{ marginRight: "auto" }}>{titulo}{opcional && " · opcional"}</h2>
+        {extra}
         <select className="entrada" aria-label={`Papel do ${titulo}`} style={{ width: "auto", minHeight: 36 }} value={papel} onChange={(e) => aoMudarPapel(e.target.value)}>
           {PAPEIS.map((p) => <option key={p}>{p}</option>)}
         </select>
       </div>
-      <div className="grade-4">
+      <div className="grade-auto">
         <label className="campo span-2">
           Nome completo
           <Autocomplete
@@ -690,7 +705,7 @@ function Comprador({ titulo, opcional, papel, aoMudarPapel, valor, aoMudar, clie
       </div>
       {children}
       {comEndereco && (
-        <div className="grade-4">
+        <div className="grade-auto">
           <label className="campo">
             CEP
             <input inputMode="numeric" value={valor.cep} onChange={(e) => mudarCep(e.target.value)} placeholder="00000-000" />

@@ -69,7 +69,7 @@ export default function Empreendimentos({ navegar }: { navegar: Navegar }) {
   return (
     <div className="pagina">
       <div className="cabecalho">
-        <h1 className="titulo">Empreendimentos <span className="contagem-titulo">{lista.length}</span></h1>
+        <h1 className="titulo">Empreendimentos</h1>
         <button className="btn btn-destaque" onClick={() => setEditando(empreendimentoVazio())}>
           <Icone nome="mais" tamanho={18} traco={2.4} /> Novo empreendimento
         </button>
@@ -77,7 +77,7 @@ export default function Empreendimentos({ navegar }: { navegar: Navegar }) {
 
       {lista.length > 0 && (
         <div className="resumo">
-          <div><p className="rotulo">VGV</p><p className="valor">{vgvTotal ? brlCurto(vgvTotal) : "—"}</p><p className="sub">valor de todas as unidades</p></div>
+          <div><p className="rotulo">VGV</p><p className="valor">{vgvTotal ? brlCurto(vgvTotal) : "—"}</p></div>
           <div><p className="rotulo">Vendido</p><p className="valor">{brlCurto(vendido)}</p></div>
           <div><p className="rotulo">Entradas recebidas</p><p className="valor">{brlCurto(recebido)}</p></div>
           <div><p className="rotulo">Comissões</p><p className="valor">{brlCurto(lista.reduce((s, e) => s + (e.corretagem ?? 0), 0))}</p></div>

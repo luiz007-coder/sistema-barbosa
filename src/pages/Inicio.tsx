@@ -72,7 +72,7 @@ export default function Inicio({ navegar }: { navegar: Navegar }) {
           <span style={{ flexGrow: 1 }}>
             <b>{atrasadas.length === 1 ? "1 pagamento atrasado" : `${atrasadas.length} pagamentos atrasados`}</b> · {brl(atrasadas.reduce((a, p) => a + p.valor, 0))}
           </span>
-          <span style={{ fontWeight: 600 }}>Ver →</span>
+          <span style={{ fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 4 }}>Ver <Icone nome="direita" tamanho={15} traco={2.2} /></span>
         </button>
       )}
 

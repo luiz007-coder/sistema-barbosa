@@ -94,10 +94,21 @@ const SAUDACOES: Record<"madrugada" | "manha" | "tarde" | "noite" | "sempre", st
   sempre: ["E aí, {n}. Tudo certo?", "Olá, {n}", "Bem-vindo de volta, {n}", "Que bom te ver, {n}", "Bora vender, {n}?", "Tudo tranquilo, {n}?"],
 };
 
-/** Saudação aleatória que combina com a hora do dia. */
+// Sorteada uma vez: só muda quando o app abre de novo, quando passa o período do dia ou quando muda o nome.
+let saudacaoGuardada: { chave: string; texto: string } | null = null;
+
+/** Saudação aleatória que combina com a hora do dia (a mesma até mudar o período). */
 export function saudacaoAleatoria(nome: string): string {
   const h = new Date().getHours();
   const periodo = h < 5 ? "madrugada" : h < 12 ? "manha" : h < 18 ? "tarde" : "noite";
+  const chave = `${periodo}|${nome}`;
+  if (saudacaoGuardada?.chave === chave) return saudacaoGuardada.texto;
+  const texto = sortearSaudacao(nome, periodo);
+  saudacaoGuardada = { chave, texto };
+  return texto;
+}
+
+function sortearSaudacao(nome: string, periodo: "madrugada" | "manha" | "tarde" | "noite"): string {
   const lista = [...SAUDACOES[periodo], ...SAUDACOES.sempre];
   const f = lista[Math.floor(Math.random() * lista.length)];
   // Sem nome cadastrado: tira o ", {n}" e o "{n}" que sobrar.

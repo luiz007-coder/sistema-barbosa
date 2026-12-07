@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Navegar } from "../App";
 import {
-  atualizarValoresPosObra, buscarVenda, Cliente, desfazerPagamento, enderecoCompleto, excluirParcelaAvulsa, excluirVenda, igpmDigitado,
-  Parcela, planoDaVenda, salvarIgpmDigitado, salvarPeriodoIncc, VendaCompleta,
+  buscarVenda, Cliente, desfazerPagamento, enderecoCompleto, excluirParcelaAvulsa, excluirVenda, igpmDigitado,
+  Parcela, planoDaVenda, salvarIgpmDigitado, salvarPeriodoIncc, sincronizarPosObra, VendaCompleta,
 } from "../lib/db";
 import { apto, brl, brlCurto, data, hojeISO, lerNumero, mes, pct } from "../lib/format";
-import { calcularPosObra, IgpmDoMes, mesAnterior, mesSeguinte, nomeParcela, resumir } from "../lib/plano";
+import { calcularPosObra, IgpmDoMes, mesAnterior, mesSeguinte, nomeParcela, resumir, vencimentoNoMes } from "../lib/plano";
 import { useSettings } from "../lib/settings";
-import { Icone, Modal, mensagemErro, Switch, useFeedback } from "../components/ui";
+import { AcaoParcela, Icone, Modal, mensagemErro, Switch, useFeedback } from "../components/ui";
 import { FalhaCarregar } from "../components/telas";
 import { useComprovante } from "../components/comprovante";
 import { compradoresDa, ListaAnexos, ModalAjuste, ModalAnexar, ModalNovaParcela, ModalPagamento } from "../components/pagamento";
@@ -107,30 +107,29 @@ export default function Contrato({ navegar, id }: { navegar: Navegar; id: number
   const pos = useMemo(() => {
     if (!v?.pos_obra || !posInicio) return null;
     const r = resumir(planoDaVenda(v));
-    if (!r.posObra) return null;
     const digitado = igpmDigitado(v);
     const igpm = (ref: string): IgpmDoMes | null =>
       digitado[ref] !== undefined ? { valor: digitado[ref], fonte: "digitado" } : igpmBcb.has(ref) ? { valor: igpmBcb.get(ref)!, fonte: "bcb" } : null;
     const pagos = new Map(v.parcelas.filter((p) => p.tipo === "posobra" && !p.avulsa && p.pago_em).map((p) => [p.numero, p.valor_pago ?? p.valor]));
-    const fatorIncc = temIndice && periodo ? 1 + periodo.soma / 100 : 1;
-    const base = Math.round(r.posObra * fatorIncc);
-    return { original: r.posObra, base, fatorIncc, ...calcularPosObra({ base, parcelas: v.pos_parcelas || 12, inicio: posInicio, juros: v.pos_juros ?? 1, igpm, pagos }) };
+    // Base: o valor digitado na ficha ou, se vazio, a correção do índice no período (saldo × soma dos meses).
+    const automatico = !r.posObra;
+    const base = automatico ? (temIndice && periodo ? Math.round((r.saldoRemanescente * periodo.soma) / 100) : 0) : r.posObra;
+    if (base <= 0) return { automatico, base, linhas: [], total: 0, diferenca: 0 };
+    return { automatico, base, ...calcularPosObra({ base, parcelas: v.pos_parcelas || 12, inicio: posInicio, juros: v.pos_juros ?? 1, igpm, pagos }) };
   }, [v, igpmBcb, posInicio, periodo, temIndice]);
 
-  // Guarda nas parcelas os valores novos do pós-obra quando sai IGP-M/INCC novo.
+  // Cria/atualiza as parcelas do pós-obra quando muda o INCC, o IGP-M ou um pagamento.
   const sincronizando = useRef(false);
   useEffect(() => {
-    if (!v || !pos || sincronizando.current) return;
-    const mudou = new Map<number, number>();
-    for (const l of pos.linhas) {
-      if (l.pago) continue;
-      const p = v.parcelas.find((x) => x.tipo === "posobra" && !x.avulsa && x.numero === l.numero && !x.pago_em);
-      if (p && p.valor !== l.parcela) mudou.set(l.numero, l.parcela);
-    }
-    if (!mudou.size) return;
+    if (!v || !pos || !pos.linhas.length || sincronizando.current) return;
+    const dia = v.dia_pagamento || 10;
+    const linhas = pos.linhas.map((l) => {
+      const [a, m] = l.mes.split("-").map(Number);
+      return { numero: l.numero, vencimento: vencimentoNoMes(a, m, dia), valor: l.parcela };
+    });
     sincronizando.current = true;
-    atualizarValoresPosObra(v.id, mudou)
-      .then(() => carregar())
+    sincronizarPosObra(v.id, linhas)
+      .then((mudou) => { if (mudou) carregar(); })
       .finally(() => { sincronizando.current = false; });
   }, [pos]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -229,7 +228,7 @@ export default function Contrato({ navegar, id }: { navegar: Navegar; id: number
     <div className="pagina">
       <div className="cabecalho">
         <div>
-          <button className="voltar nao-imprimir" onClick={() => navegar({ pagina: "vendas" })}>← Vendas</button>
+          <button className="voltar nao-imprimir" onClick={() => navegar({ pagina: "vendas" })}><Icone nome="esquerda" tamanho={15} traco={2.2} /> Vendas</button>
           <p className="sobretitulo">{v.empreendimento || "Sem empreendimento"}</p>
           <h1 className="titulo">{apto(v.unidade)}</h1>
           <div className="linha" style={{ gap: 8, marginTop: 8 }}>
@@ -280,7 +279,7 @@ export default function Contrato({ navegar, id }: { navegar: Navegar; id: number
       <nav className="abas nao-imprimir" aria-label="Partes da venda">
         {abas.map((a) => (
           <button key={a.id} className={aba === a.id ? "ativo" : ""} aria-current={aba === a.id ? "page" : undefined} onClick={() => setAba(a.id)}>
-            {a.rotulo}{a.n ? <span className="contagem">{a.n}</span> : null}
+            {a.rotulo}
           </button>
         ))}
       </nav>
@@ -332,14 +331,14 @@ export default function Contrato({ navegar, id }: { navegar: Navegar; id: number
                     <span className="nao-imprimir linha" style={{ justifyContent: "flex-end", flexWrap: "nowrap", gap: 12 }}>
                       {!fin && p.pago_em && (
                         <>
-                          {p.forma !== "Antecipação" && <button className="btn-link" disabled={gerando} onClick={() => gerar(async (em) => (await comp()).recibo(v!, p, em))}>Recibo</button>}
-                          <button className="btn-link" onClick={() => desfazer(p)}>Desfazer</button>
+                          {p.forma !== "Antecipação" && <AcaoParcela icone="recibo" texto="Recibo" disabled={gerando} onClick={() => gerar(async (em) => (await comp()).recibo(v!, p, em))} />}
+                          <AcaoParcela icone="desfazer" texto="Desfazer pagamento" onClick={() => desfazer(p)} />
                         </>
                       )}
                       {!fin && !p.pago_em && (
                         <>
-                          {p.avulsa ? <button className="btn-link" onClick={() => excluirAvulsa(p)}>Excluir</button> : null}
-                          <button className="btn-link" onClick={() => setAjustar(p)}>Editar</button>
+                          {p.avulsa ? <AcaoParcela icone="lixo" texto="Excluir parcela" perigo onClick={() => excluirAvulsa(p)} /> : null}
+                          <AcaoParcela icone="editarLapis" texto="Editar parcela" onClick={() => setAjustar(p)} />
                           <button className="btn btn-primario btn-mini" onClick={() => setPagar(p)}>Marcar como pago</button>
                         </>
                       )}
@@ -360,7 +359,6 @@ export default function Contrato({ navegar, id }: { navegar: Navegar; id: number
             <label className="campo compacto">De<input type="month" value={de} onChange={(e) => e.target.value && mudarPeriodo(e.target.value, ate < e.target.value ? e.target.value : ate)} /></label>
             <label className="campo compacto">Até<input type="month" value={ate} onChange={(e) => e.target.value && mudarPeriodo(de, e.target.value)} /></label>
             <button className="btn" onClick={periodoAuto} disabled={!v.incc_de && !v.incc_ate}>Automático</button>
-            <span className="mudo pequeno" style={{ marginLeft: "auto" }}>Soma simples de todos os meses do período.</span>
           </div>
 
           <div className="resumo">
@@ -386,47 +384,53 @@ export default function Contrato({ navegar, id }: { navegar: Navegar; id: number
 
       {aba === "posobra" && (
         <section className="secao-aba">
-          {pos ? (
+          {pos && pos.linhas.length ? (
             <>
               <div className="resumo">
-                <div><p className="rotulo">Valor parcelado</p><p className="valor">{brlCurto(pos.original)}</p>{pos.fatorIncc !== 1 && <p className="sub">com {v.indice}: {brlCurto(pos.base)}</p>}</div>
-                <div><p className="rotulo">Parcelas</p><p className="valor">{v.pos_parcelas}×</p><p className="sub">a partir de {mes(posInicio)}</p></div>
-                <div><p className="rotulo">Correção</p><p className="valor">{pct(v.pos_juros ?? 1)} + IGP-M</p><p className="sub">ao mês · IGP-M negativo conta zero</p></div>
-                <div><p className="rotulo">Total corrigido</p><p className="valor">{brlCurto(pos.total)}</p><p className="sub" style={{ color: "var(--ambar-escuro)" }}>diferença +{brlCurto(pos.total - pos.original)}</p></div>
+                <div><p className="rotulo">{pos.automatico ? `Correção do ${v.indice}` : "Valor do pós-obra"}</p><p className="valor">{brlCurto(pos.base)}</p></div>
+                <div><p className="rotulo">Parcelas</p><p className="valor">{v.pos_parcelas}×</p><p className="sub">desde {mes(posInicio)}</p></div>
+                <div><p className="rotulo">Saldo corrigido por</p><p className="valor">{pct(v.pos_juros ?? 1)} + IGP-M</p></div>
+                <div><p className="rotulo">Total a pagar</p><p className="valor">{brlCurto(pos.total)}</p><p className="sub" style={{ color: "var(--ambar-escuro)" }}>+{brlCurto(pos.diferenca)} de correção</p></div>
               </div>
               {avisoIgpm && <p className="nota">{avisoIgpm}</p>}
               <div className="tabela">
-                <div className="lin cab" style={{ gridTemplateColumns: "60px 110px 150px 90px minmax(0,1fr) minmax(0,1fr) 120px" }}>
-                  <span>Nº</span><span>Vencimento</span><span>IGP-M (mês anterior)</span><span>Taxa</span><span className="direita">Correção</span><span className="direita">Parcela</span><span />
+                <div className="lin cab" style={{ gridTemplateColumns: "50px 100px 130px 80px minmax(0,1fr) minmax(0,1fr) minmax(0,1fr) 110px" }}>
+                  <span>Nº</span><span>Mês</span><span>IGP-M</span><span>Taxa</span><span className="direita">Saldo + correção</span><span className="direita">Parcela</span><span className="direita">Sobra</span><span />
                 </div>
                 {pos.linhas.map((l) => (
-                  <div key={l.numero} className="lin" style={{ gridTemplateColumns: "60px 110px 150px 90px minmax(0,1fr) minmax(0,1fr) 120px" }}>
+                  <div key={l.numero} className="lin" style={{ gridTemplateColumns: "50px 100px 130px 80px minmax(0,1fr) minmax(0,1fr) minmax(0,1fr) 110px" }}>
                     <span className="mudo">{l.numero}</span>
                     <span className="num">{mes(l.mes)}</span>
                     <span>
-                      <input
-                        className="entrada mini num"
-                        aria-label={`IGP-M de ${mes(l.referencia)}`}
-                        defaultValue={l.fonte === "digitado" && l.igpm !== null ? String(l.igpm).replace(".", ",") : ""}
-                        placeholder={l.fonte === "bcb" && l.igpm !== null ? `${String(l.igpm).replace(".", ",")}%` : "a divulgar"}
-                        onBlur={(e) => {
-                          const atual = l.fonte === "digitado" && l.igpm !== null ? String(l.igpm).replace(".", ",") : "";
-                          if (e.target.value.trim() !== atual) mudarIgpm(l.referencia, e.target.value);
-                        }}
-                        disabled={l.pago}
-                      />
+                      {l.numero === 1 ? <span className="mudo">—</span> : (
+                        <input
+                          className="entrada mini num"
+                          aria-label={`IGP-M de ${mes(l.referencia)}`}
+                          title={`IGP-M de ${mes(l.referencia)}`}
+                          defaultValue={l.fonte === "digitado" && l.igpm !== null ? String(l.igpm).replace(".", ",") : ""}
+                          placeholder={l.fonte === "bcb" && l.igpm !== null ? `${String(l.igpm).replace(".", ",")}%` : "—"}
+                          onBlur={(e) => {
+                            const atual = l.fonte === "digitado" && l.igpm !== null ? String(l.igpm).replace(".", ",") : "";
+                            if (e.target.value.trim() !== atual) mudarIgpm(l.referencia, e.target.value);
+                          }}
+                          disabled={l.pago}
+                        />
+                      )}
                     </span>
-                    <span className="num">{l.taxa.toFixed(2).replace(".", ",")}%</span>
-                    <span className="num direita">{brl(l.correcao)}</span>
+                    <span className="num">{l.numero === 1 ? "—" : `${l.taxa.toFixed(2).replace(".", ",")}%`}</span>
+                    <span className="num direita">{brl(l.saldoAntes)}{l.correcao ? <span className="mudo pequeno" style={{ display: "block" }}>+{brl(l.correcao)}</span> : null}</span>
                     <span className="num direita" style={{ fontWeight: 600 }}>{brl(l.parcela)}</span>
-                    <span className="direita">{l.pago ? <span className="tag tag-pago">Paga</span> : l.fonte === "a divulgar" ? <span className="tag tag-futura">Estimada</span> : <span className="tag tag-mes">Corrigida</span>}</span>
+                    <span className="num direita mudo">{brl(l.saldoDepois)}</span>
+                    <span className="direita">{l.pago ? <span className="tag tag-pago">Paga</span> : l.numero > 1 && l.fonte === "a divulgar" ? <span className="tag tag-futura">Estimada</span> : <span className="tag tag-mes">Em aberto</span>}</span>
                   </div>
                 ))}
               </div>
-              <p className="nota">Em branco, o IGP-M vem do Banco Central. Digite para usar outro valor; apague para voltar ao automático.</p>
+              <p className="nota">IGP-M em branco vem do Banco Central; digite para trocar.</p>
             </>
           ) : (
-            <div className="vazio">Defina a previsão das chaves ou a 1ª parcela do pós-obra em Editar.</div>
+            <div className="vazio">
+              {pos?.automatico ? `Ainda não há correção do ${v.indice} para parcelar.` : "Defina a previsão das chaves em Editar."}
+            </div>
           )}
         </section>
       )}
@@ -470,7 +474,7 @@ export default function Contrato({ navegar, id }: { navegar: Navegar; id: number
             <Dado rotulo="Mensais" valor={v.qtd_mensais ? `${v.qtd_mensais}× ${brl(v.mensal)} · dia ${v.dia_pagamento}` : ""} />
             <Dado rotulo="Parcela das chaves" valor={v.chaves ? brl(v.chaves) : ""} />
             <Dado rotulo="Saldo remanescente" valor={brl(r.saldoRemanescente)} />
-            <Dado rotulo="Pós-obra" valor={v.pos_obra ? `${brl(r.posObra)} em ${v.pos_parcelas}×` : ""} />
+            <Dado rotulo="Pós-obra" valor={v.pos_obra ? `${r.posObra ? brl(r.posObra) : `correção do ${v.indice}`} em ${v.pos_parcelas}×` : ""} />
             <Dado rotulo="Financiamento" valor={r.financiamento ? brl(r.financiamento) : ""} />
             <Dado rotulo="Banco" valor={v.banco} />
             <Dado rotulo="Correção do saldo" valor={v.indice} />

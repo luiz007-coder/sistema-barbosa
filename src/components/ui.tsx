@@ -1,3 +1,4 @@
+import { useSettings } from "../lib/settings";
 import { createContext, ReactNode, useCallback, useContext, useEffect, useState } from "react";
 import { centavosParaCampo, lerDinheiro } from "../lib/format";
 
@@ -26,6 +27,9 @@ const CAMINHOS: Record<string, string> = {
   arquivo: "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6",
   pdf: "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h2a1.5 1.5 0 0 1 0 3H8v-5M8 18v-2",
   direita: "M9 18l6-6-6-6",
+  esquerda: "M15 18l-6-6 6-6",
+  desfazer: "M9 14L4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11",
+  recibo: "M6 2h12v20l-3-2-3 2-3-2-3 2zM9 7h6M9 11h6M9 15h4",
   baixo: "M6 9l6 6 6-6",
   ordenar: "M7 15l5 5 5-5M7 9l5-5 5 5",
   dinheiro: "M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6",
@@ -111,6 +115,18 @@ export function Opcao({ titulo, desc, children, perigo }: { titulo: string; desc
 }
 
 // ---------- Modal ----------
+
+/** Ação de uma parcela: ícone (padrão) ou texto, conforme Configurações › Aparência. */
+export function AcaoParcela({ icone, texto, onClick, disabled, perigo }: { icone: string; texto: string; onClick: () => void; disabled?: boolean; perigo?: boolean }) {
+  const { cfg } = useSettings();
+  if (cfg.acoesParcela === "texto")
+    return <button type="button" className="btn-link" disabled={disabled} onClick={onClick} style={perigo ? { color: "var(--vermelho)" } : undefined}>{texto}</button>;
+  return (
+    <button type="button" className={perigo ? "btn-acao perigo" : "btn-acao"} disabled={disabled} onClick={onClick} title={texto} aria-label={texto}>
+      <Icone nome={icone} tamanho={17} />
+    </button>
+  );
+}
 
 export function Modal({ titulo, children, aoFechar, largura, subtitulo }: { titulo: string; children: ReactNode; aoFechar: () => void; largura?: number; subtitulo?: ReactNode }) {
   useEffect(() => {

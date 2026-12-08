@@ -11,7 +11,7 @@ import { bytes, dataHora, hojeISO } from "../lib/format";
 import { Configuracoes as Cfg, ESTILOS_LETRA, EstiloLetra, hashSenha, useSettings } from "../lib/settings";
 import { apagarTudo, BackupInfo, fazerBackup, listarBackups, restaurarBackup } from "../lib/servicos";
 import { AUTOR, PLANILHA_PROBLEMAS_CHAVE, PLANILHA_PROBLEMAS_URL } from "../config";
-import { Icone, Modal, mensagemErro, Opcao, Segmentado, Switch, useFeedback } from "../components/ui";
+import { Icone, Selecao, Modal, mensagemErro, Opcao, Segmentado, Switch, useFeedback } from "../components/ui";
 
 const SECOES = {
   conta: "Conta",
@@ -203,18 +203,10 @@ function Conta() {
           <Switch rotulo="Backup automático" ligado={cfg.backupAuto} aoMudar={(v) => set("backupAuto", v)} />
         </Opcao>
         <Opcao titulo="Frequência">
-          <select value={cfg.backupFrequencia} onChange={(e) => set("backupFrequencia", e.target.value as Cfg["backupFrequencia"])} disabled={!cfg.backupAuto} aria-label="Frequência">
-            <option value="diario">Todo dia</option>
-            <option value="semanal">Toda semana</option>
-            <option value="mensal">Todo mês</option>
-          </select>
+          <Selecao rotulo="Frequência do backup" valor={cfg.backupFrequencia} disabled={!cfg.backupAuto} aoMudar={(v) => set("backupFrequencia", v as Cfg["backupFrequencia"])} opcoes={[{ valor: "diario", rotulo: "Todo dia" }, { valor: "semanal", rotulo: "Toda semana" }, { valor: "mensal", rotulo: "Todo mês" }]} />
         </Opcao>
         <Opcao titulo="Manter os últimos" desc="Os mais antigos são apagados sozinhos">
-          <select value={cfg.backupManter} onChange={(e) => set("backupManter", Number(e.target.value))} aria-label="Quantidade de backups">
-            <option value={7}>7 backups</option>
-            <option value={15}>15 backups</option>
-            <option value={30}>30 backups</option>
-          </select>
+          <Selecao rotulo="Quantidade de backups" valor={String(cfg.backupManter)} aoMudar={(v) => set("backupManter", Number(v))} opcoes={[{ valor: "7", rotulo: "7 backups" }, { valor: "15", rotulo: "15 backups" }, { valor: "30", rotulo: "30 backups" }]} />
         </Opcao>
         <Opcao titulo="Pasta dos backups" desc={<span style={{ wordBreak: "break-all" }}>{cfg.backupPasta || "Não definida"}</span>}>
           <button className="btn" onClick={escolherPasta}>Alterar pasta</button>
@@ -315,8 +307,24 @@ function Conta() {
 
 function Aparencia() {
   const { cfg, set } = useSettings();
+  const temas: { valor: Cfg["tema"]; icone: string; nome: string }[] = [
+    { valor: "claro", icone: "sol", nome: "Claro" },
+    { valor: "escuro", icone: "lua", nome: "Escuro" },
+    { valor: "sistema", icone: "monitor", nome: "Igual ao Windows" },
+  ];
   return (
     <>
+      <Grupo titulo="Tema">
+        <Opcao titulo="Aparência" desc={temas.find((t) => t.valor === cfg.tema)?.nome}>
+          <div className="temas-icones" role="radiogroup" aria-label="Tema">
+            {temas.map((t) => (
+              <button key={t.valor} type="button" role="radio" aria-checked={cfg.tema === t.valor} aria-label={t.nome} title={t.nome} className={cfg.tema === t.valor ? "ativo" : ""} onClick={() => set("tema", t.valor)}>
+                <Icone nome={t.icone} tamanho={20} />
+              </button>
+            ))}
+          </div>
+        </Opcao>
+      </Grupo>
       <Grupo titulo="Leitura">
         <Opcao titulo="Tamanho da letra" desc="Muda o app inteiro na hora">
           <Segmentado
@@ -326,22 +334,15 @@ function Aparencia() {
             aoMudar={(v) => set("tamanhoLetra", v)}
           />
         </Opcao>
-      </Grupo>
-      <Grupo titulo="Estilo da letra">
-        <div className="estilos-letra" role="radiogroup" aria-label="Estilo da letra">
-          {(Object.keys(ESTILOS_LETRA) as EstiloLetra[]).map((k) => {
-            const e = ESTILOS_LETRA[k];
-            return (
-              <button key={k} type="button" role="radio" aria-checked={cfg.fonte === k} className={cfg.fonte === k ? "estilo ativo" : "estilo"} onClick={() => set("fonte", k)}>
-                <span className="amostra" style={{ fontFamily: e.titulo }}>Aa</span>
-                <span style={{ fontFamily: e.texto, minWidth: 0 }}>
-                  <b style={{ fontFamily: e.titulo, fontWeight: 500 }}>{e.nome}</b>
-                  <span className="mudo pequeno" style={{ display: "block" }}>{e.desc}</span>
-                </span>
-              </button>
-            );
-          })}
-        </div>
+        <Opcao titulo="Estilo da letra" desc={ESTILOS_LETRA[cfg.fonte]?.desc}>
+          <Selecao
+            rotulo="Estilo da letra"
+            valor={cfg.fonte}
+            style={{ width: 240 }}
+            aoMudar={(v) => set("fonte", v as EstiloLetra)}
+            opcoes={(Object.keys(ESTILOS_LETRA) as EstiloLetra[]).map((k) => ({ valor: k, rotulo: ESTILOS_LETRA[k].nome, sub: ESTILOS_LETRA[k].desc, estilo: { fontFamily: ESTILOS_LETRA[k].titulo, fontSize: "1.08em" } }))}
+          />
+        </Opcao>
       </Grupo>
       <Grupo titulo="Botões das parcelas">
         <Opcao titulo="Editar, recibo e desfazer" desc="Como aparecem na lista de pagamentos">
@@ -359,16 +360,6 @@ function Aparencia() {
         </Opcao>
         <Opcao titulo="Reduzir animações">
           <Switch rotulo="Reduzir animações" ligado={cfg.reduzirAnimacoes} aoMudar={(v) => set("reduzirAnimacoes", v)} />
-        </Opcao>
-      </Grupo>
-      <Grupo titulo="Tema">
-        <Opcao titulo="Aparência">
-          <Segmentado
-            rotulo="Tema"
-            valor={cfg.tema}
-            opcoes={[{ valor: "claro", rotulo: "Claro" }, { valor: "escuro", rotulo: "Escuro" }, { valor: "sistema", rotulo: "Igual ao Windows" }]}
-            aoMudar={(v) => set("tema", v)}
-          />
         </Opcao>
       </Grupo>
     </>
@@ -397,11 +388,7 @@ function Seguranca() {
           <Switch rotulo="Pedir senha ao abrir" ligado={cfg.senhaAtiva} aoMudar={(v) => (v ? setModal("criar") : desligarSenha())} />
         </Opcao>
         <Opcao titulo="Bloquear quando parado" desc="Pede a senha de novo depois de um tempo sem mexer">
-          <select value={cfg.bloqueioMinutos} disabled={!cfg.senhaAtiva} onChange={(e) => set("bloqueioMinutos", Number(e.target.value))} aria-label="Bloquear quando parado">
-            <option value={10}>Após 10 minutos</option>
-            <option value={30}>Após 30 minutos</option>
-            <option value={0}>Nunca</option>
-          </select>
+          <Selecao rotulo="Bloquear quando parado" valor={String(cfg.bloqueioMinutos)} disabled={!cfg.senhaAtiva} aoMudar={(v) => set("bloqueioMinutos", Number(v))} opcoes={[{ valor: "10", rotulo: "Após 10 minutos" }, { valor: "30", rotulo: "Após 30 minutos" }, { valor: "0", rotulo: "Nunca" }]} />
         </Opcao>
         <Opcao titulo="Senha"><button className="btn" disabled={!cfg.senhaAtiva} onClick={() => setModal("trocar")}>Trocar senha</button></Opcao>
         <Opcao titulo="Dica de senha" desc={cfg.senhaDica ? "Dica cadastrada" : "Aparece se você esquecer a senha"}>
@@ -484,13 +471,7 @@ function Notificacoes() {
     <>
       <Grupo titulo="Pagamentos">
         <Opcao titulo="Avisar parcelas a vencer" desc="O aviso aparece quando você abre o app">
-          <select value={cfg.avisoDiasAntes} onChange={(e) => set("avisoDiasAntes", Number(e.target.value))} aria-label="Avisar parcelas a vencer">
-            <option value={7}>7 dias antes</option>
-            <option value={3}>3 dias antes</option>
-            <option value={1}>1 dia antes</option>
-            <option value={0}>No dia</option>
-            <option value={-1}>Não avisar</option>
-          </select>
+          <Selecao rotulo="Avisar parcelas a vencer" valor={String(cfg.avisoDiasAntes)} aoMudar={(v) => set("avisoDiasAntes", Number(v))} opcoes={[{ valor: "7", rotulo: "7 dias antes" }, { valor: "3", rotulo: "3 dias antes" }, { valor: "1", rotulo: "1 dia antes" }, { valor: "0", rotulo: "No dia" }]} />
         </Opcao>
         <Opcao titulo="Avisar parcelas atrasadas">
           <Switch rotulo="Avisar parcelas atrasadas" ligado={cfg.avisarAtrasadas} aoMudar={(v) => set("avisarAtrasadas", v)} />
@@ -524,13 +505,10 @@ function Regional() {
   const { cfg, set } = useSettings();
   return (
     <Grupo titulo="Formato">
-      <Opcao titulo="Idioma"><select disabled aria-label="Idioma"><option>Português (Brasil)</option></select></Opcao>
-      <Opcao titulo="Moeda"><select disabled aria-label="Moeda"><option>Real (R$ 1.234,56)</option></select></Opcao>
+      <Opcao titulo="Idioma"><Selecao rotulo="Idioma" valor="pt" disabled aoMudar={() => {}} opcoes={[{ valor: "pt", rotulo: "Português (Brasil)" }]} /></Opcao>
+      <Opcao titulo="Moeda"><Selecao rotulo="Moeda" valor="brl" disabled aoMudar={() => {}} opcoes={[{ valor: "brl", rotulo: "Real (R$ 1.234,56)" }]} /></Opcao>
       <Opcao titulo="Formato de data">
-        <select value={cfg.formatoData} onChange={(e) => set("formatoData", e.target.value as Cfg["formatoData"])} aria-label="Formato de data">
-          <option value="curto">04/12/2026</option>
-          <option value="extenso">4 de dez. de 2026</option>
-        </select>
+        <Selecao rotulo="Formato de data" valor={cfg.formatoData} aoMudar={(v) => set("formatoData", v as Cfg["formatoData"])} opcoes={[{ valor: "curto", rotulo: "04/12/2026" }, { valor: "extenso", rotulo: "4 de dez. de 2026" }]} />
       </Opcao>
     </Grupo>
   );
@@ -564,10 +542,7 @@ function Sistema() {
       <Grupo titulo="Inicialização">
         <Opcao titulo="Abrir junto com o Windows"><Switch rotulo="Abrir junto com o Windows" ligado={autostart} aoMudar={mudarAutostart} /></Opcao>
         <Opcao titulo="Ao fechar a janela" desc="Perto do relógio, o app continua avisando dos pagamentos">
-          <select value={cfg.aoFechar} onChange={(e) => set("aoFechar", e.target.value as Cfg["aoFechar"])} aria-label="Ao fechar a janela">
-            <option value="fechar">Fechar o app</option>
-            <option value="bandeja">Deixar perto do relógio</option>
-          </select>
+          <Selecao rotulo="Ao fechar a janela" valor={cfg.aoFechar} aoMudar={(v) => set("aoFechar", v as Cfg["aoFechar"])} opcoes={[{ valor: "fechar", rotulo: "Fechar o app" }, { valor: "bandeja", rotulo: "Deixar perto do relógio" }]} />
         </Opcao>
       </Grupo>
       <Grupo titulo="Ajuda">
@@ -707,7 +682,7 @@ function FormularioProblema({ fechar }: { fechar: () => void }) {
         <Escolhas rotulo="O que é?" opcoes={TIPOS} valor={f.tipo} aoMudar={(v) => setF({ ...f, tipo: v })} />
         <label className="campo">
           Onde aconteceu?
-          <select value={f.tela} onChange={(e) => setF({ ...f, tela: e.target.value })}>{TELAS.map((t) => <option key={t}>{t}</option>)}</select>
+          <Selecao rotulo="Em qual tela" valor={f.tela} aoMudar={(v) => setF({ ...f, tela: v })} opcoes={TELAS} />
         </label>
         <Escolhas rotulo="Quanto atrapalha?" opcoes={GRAVIDADES} valor={f.gravidade} aoMudar={(v) => setF({ ...f, gravidade: v })} />
         <label className="campo">
@@ -785,11 +760,7 @@ function Sobre({ abrirNovidades, verificarAtualizacao }: { abrirNovidades: () =>
 
       <Grupo titulo="Atualizações">
         <Opcao titulo="Quando sair uma versão nova">
-          <select value={cfg.modoAtualizacao} onChange={(e) => set("modoAtualizacao", e.target.value as Cfg["modoAtualizacao"])} aria-label="Quando sair uma versão nova">
-            <option value="perguntar">Perguntar antes de instalar</option>
-            <option value="automatico">Instalar sozinho</option>
-            <option value="nunca">Não verificar</option>
-          </select>
+          <Selecao rotulo="Quando sair uma versão nova" valor={cfg.modoAtualizacao} aoMudar={(v) => set("modoAtualizacao", v as Cfg["modoAtualizacao"])} opcoes={[{ valor: "perguntar", rotulo: "Perguntar antes de instalar" }, { valor: "automatico", rotulo: "Instalar sozinho" }, { valor: "nunca", rotulo: "Não verificar" }]} />
         </Opcao>
         <Opcao titulo="Mostrar novidades depois de atualizar">
           <Switch rotulo="Mostrar novidades depois de atualizar" ligado={cfg.mostrarNovidades} aoMudar={(v) => set("mostrarNovidades", v)} />

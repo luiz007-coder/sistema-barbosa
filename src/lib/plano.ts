@@ -182,6 +182,7 @@ export interface LinhaPosObra {
   referencia: string; // mês do IGP-M usado (o anterior ao vencimento, o último divulgado)
   igpm: number | null; // null = ainda não divulgado (conta 0 até sair)
   fonte: "bcb" | "digitado" | "a divulgar";
+  fixa: boolean; // valor escolhido à mão (não é redividido)
   taxa: number; // juros + IGP-M (IGP-M negativo conta como 0)
   saldoAntes: number;
   correcao: number;
@@ -203,10 +204,13 @@ export function calcularPosObra(o: {
   juros: number;
   igpm: (mesReferencia: string) => IgpmDoMes | null;
   pagos?: Map<number, number>; // numero -> valor pago
+  fixos?: Map<number, number>; // numero -> valor escolhido para uma parcela em aberto
 }) {
   const linhas: LinhaPosObra[] = [];
   let saldo = Math.max(0, Math.round(o.base));
   const n = Math.max(0, Math.round(o.parcelas));
+  // Igual à planilha: o que sobra de um mês é corrigido pela taxa (1% + IGP-M do mês anterior) e vira o saldo do mês seguinte.
+  // O valor de cada parcela é livre: pago ou escolhido à mão; as outras dividem o saldo que sobrar.
   for (let k = 1; k <= n; k++) {
     const { ano, mes } = somarMeses(o.inicio, k - 1);
     const mesStr = `${ano}-${String(mes).padStart(2, "0")}`;
@@ -216,16 +220,20 @@ export function calcularPosObra(o: {
     const correcao = Math.round((saldo * taxa) / 100);
     const saldoAntes = saldo + correcao;
     const pagoValor = o.pagos?.get(k);
-    const parcela = pagoValor ?? (k === n ? saldoAntes : Math.round(saldoAntes / (n - k + 1)));
+    const fixo = pagoValor === undefined ? o.fixos?.get(k) : undefined;
+    const automatico = k === n ? saldoAntes : Math.round(saldoAntes / (n - k + 1));
+    const parcela = pagoValor ?? (fixo !== undefined ? Math.min(fixo, saldoAntes) : automatico);
     const saldoDepois = Math.max(0, saldoAntes - parcela);
     linhas.push({
       numero: k, mes: mesStr, referencia, igpm: ig ? ig.valor : null, fonte: k === 1 ? "bcb" : ig ? ig.fonte : "a divulgar",
-      taxa, saldoAntes, correcao, parcela, pago: pagoValor !== undefined, saldoDepois,
+      fixa: fixo !== undefined, taxa, saldoAntes, correcao, parcela, pago: pagoValor !== undefined, saldoDepois,
     });
     saldo = saldoDepois;
   }
   const total = linhas.reduce((a, l) => a + l.parcela, 0);
-  return { linhas, total, diferenca: total - Math.max(0, Math.round(o.base)) };
+  // Sobra no fim: só acontece se a última parcela foi fixada (ou paga) abaixo do saldo.
+  const restoFinal = linhas.length ? linhas[linhas.length - 1].saldoDepois : 0;
+  return { linhas, total, restoFinal, diferenca: total - Math.max(0, Math.round(o.base)) };
 }
 
 function hoje(): string {

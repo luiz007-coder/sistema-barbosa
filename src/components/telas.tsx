@@ -128,7 +128,12 @@ export function TelaAtualizacao({ info, versaoAtual, aoFechar, aoTentarDeNovo }:
               <button className="btn btn-primario" onClick={aoTentarDeNovo}>Tentar de novo</button>
             </>
           ) : (
-            <button className="btn btn-primario" disabled={info.estado === "verificando"} onClick={aoFechar}>Voltar ao app</button>
+            <>
+              <button className="btn" disabled={info.estado === "verificando"} onClick={aoTentarDeNovo}>
+                <Icone nome="atualizar" tamanho={17} /> {info.estado === "verificando" ? "Buscando…" : "Buscar novamente"}
+              </button>
+              <button className="btn btn-primario" disabled={info.estado === "verificando"} onClick={aoFechar}>Voltar ao app</button>
+            </>
           )}
         </div>
       </div>

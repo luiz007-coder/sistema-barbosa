@@ -5,7 +5,7 @@ import { Cliente, clienteVazio, DadosCliente, excluirCliente, listarClientes, li
 import { buscarCEP, cpfValido, ESTADOS_CIVIS, mascaraCEP, mascaraCPF, mascaraTelefone, UFS } from "../lib/documentos";
 import { data } from "../lib/format";
 import { useSettings } from "../lib/settings";
-import { Icone, iniciais, Modal, mensagemErro, useFeedback } from "../components/ui";
+import { Icone, Selecao, iniciais, Modal, mensagemErro, useFeedback } from "../components/ui";
 import { FalhaCarregar } from "../components/telas";
 import { useComprovante } from "../components/comprovante";
 
@@ -221,10 +221,7 @@ function FormCliente({ valor, aoMudar, erroCpf, fechar, salvar, excluir, pdf, pa
           <label className="campo compacto">Nascimento<input type="date" value={valor.nascimento} onChange={(e) => set("nascimento", e.target.value)} /></label>
           <label className="campo compacto">
             Estado civil
-            <select value={valor.estado_civil} onChange={(e) => set("estado_civil", e.target.value)}>
-              <option value="">Selecione</option>
-              {ESTADOS_CIVIS.map((x) => <option key={x}>{x}</option>)}
-            </select>
+            <Selecao rotulo="Estado civil" valor={valor.estado_civil} opcoes={[{ valor: "", rotulo: "Selecione" }, ...ESTADOS_CIVIS]} aoMudar={(v) => set("estado_civil", v)} />
           </label>
           <label className="campo compacto">Profissão<input value={valor.profissao} onChange={(e) => set("profissao", e.target.value)} /></label>
           <label className="campo compacto">Nacionalidade<input value={valor.nacionalidade} onChange={(e) => set("nacionalidade", e.target.value)} /></label>
@@ -243,10 +240,7 @@ function FormCliente({ valor, aoMudar, erroCpf, fechar, salvar, excluir, pdf, pa
             <label className="campo compacto">Cidade<input value={valor.cidade} onChange={(e) => set("cidade", e.target.value)} /></label>
             <label className="campo compacto">
               UF
-              <select value={valor.uf} onChange={(e) => set("uf", e.target.value)}>
-                <option value="">—</option>
-                {UFS.map((u) => <option key={u}>{u}</option>)}
-              </select>
+              <Selecao rotulo="UF" valor={valor.uf} opcoes={[{ valor: "", rotulo: "—" }, ...UFS]} aoMudar={(v) => set("uf", v)} />
             </label>
           </div>
           <label className="campo compacto span-3">Observações<input value={valor.observacoes} onChange={(e) => set("observacoes", e.target.value)} placeholder="Opcional" /></label>

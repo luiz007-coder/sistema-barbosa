@@ -557,8 +557,8 @@ export async function excluirParcelaAvulsa(p: Parcela) {
 /** Cria/atualiza as parcelas do pós-obra conforme o cálculo (só mexe nas em aberto). Devolve se mudou algo. */
 export async function sincronizarPosObra(vendaId: number, linhas: { numero: number; vencimento: string; valor: number }[]): Promise<boolean> {
   const db = await getDb();
-  const atuais = await db.select<{ id: number; numero: number; vencimento: string; valor: number; pago_em: string | null; total: number }[]>(
-    `SELECT id, numero, vencimento, valor, pago_em, total FROM parcelas WHERE venda_id = $1 AND tipo = 'posobra' AND avulsa = 0`,
+  const atuais = await db.select<{ id: number; numero: number; vencimento: string; valor: number; pago_em: string | null; total: number; ajustada: number }[]>(
+    `SELECT id, numero, vencimento, valor, pago_em, total, ajustada FROM parcelas WHERE venda_id = $1 AND tipo = 'posobra' AND avulsa = 0`,
     [vendaId]
   );
   const total = linhas.length;
@@ -566,7 +566,16 @@ export async function sincronizarPosObra(vendaId: number, linhas: { numero: numb
   for (const l of linhas) {
     const a = atuais.find((x) => x.numero === l.numero);
     if (!a) {
+      if (l.valor <= 0) continue;
       await db.execute(`INSERT INTO parcelas (venda_id, tipo, numero, total, vencimento, valor) VALUES ($1,'posobra',$2,$3,$4,$5)`, [vendaId, l.numero, total, l.vencimento, l.valor]);
+      mudou = true;
+    } else if (!a.pago_em && l.valor <= 0) {
+      // Valor zero: ou escolheram não pagar neste mês (o saldo só é corrigido), ou o saldo já zerou (pagaram a mais).
+      const semPagamento = !!a.ajustada;
+      await db.execute(
+        `UPDATE parcelas SET valor = 0, pago_em = $1, valor_pago = 0, forma = $2, observacao = $3, total = $4 WHERE id = $5`,
+        [semPagamento ? a.vencimento : hojeISO(), semPagamento ? "Sem pagamento" : "Antecipação", semPagamento ? "Mês sem pagamento" : "Saldo do pós-obra já quitado", total, a.id]
+      );
       mudou = true;
     } else if (!a.pago_em && (a.valor !== l.valor || a.vencimento !== l.vencimento || a.total !== total)) {
       await db.execute(`UPDATE parcelas SET valor = $1, vencimento = $2, total = $3 WHERE id = $4`, [l.valor, l.vencimento, total, a.id]);
@@ -650,7 +659,18 @@ export async function registrarPagamento(p: Pagamento) {
 
 export async function desfazerPagamento(parcelaId: number) {
   const db = await getDb();
-  await db.execute(`UPDATE parcelas SET pago_em = NULL, valor_pago = NULL, forma = '', observacao = '' WHERE id = $1`, [parcelaId]);
+  // "Mês sem pagamento" do pós-obra volta para o valor automático.
+  await db.execute(
+    `UPDATE parcelas SET ajustada = CASE WHEN forma IN ('Sem pagamento', 'Antecipação') AND tipo = 'posobra' THEN 0 ELSE ajustada END,
+            pago_em = NULL, valor_pago = NULL, forma = '', observacao = '' WHERE id = $1`,
+    [parcelaId]
+  );
+}
+
+/** Volta uma parcela escolhida à mão para o valor automático (pós-obra). */
+export async function liberarParcela(id: number) {
+  const db = await getDb();
+  await db.execute(`UPDATE parcelas SET ajustada = 0 WHERE id = $1`, [id]);
 }
 
 /** Muda o valor de uma parcela em aberto e recalcula as outras para manter o total. */

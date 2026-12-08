@@ -1,6 +1,6 @@
 [package]
 name = "sistema-barbosa"
-version = "0.4.1"
+version = "0.4.2"
 description = "Sistema Barbosa - controle de vendas de imóveis na planta"
 authors = ["Família Barbosa"]
 edition = "2021"

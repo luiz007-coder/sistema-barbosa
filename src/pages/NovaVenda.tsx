@@ -4,7 +4,7 @@ import { ASSINATURAS, buscarVenda, Cliente, clienteVazio, DadosCliente, Empreend
 import { buscarCEP, cpfValido, ESTADOS_CIVIS, mascaraCEP, mascaraCPF, mascaraTelefone, UFS } from "../lib/documentos";
 import { apto, brl, hojeISO, lerNumero, mes, pct } from "../lib/format";
 import { mesSeguinte, resumir, somarMeses } from "../lib/plano";
-import { Autocomplete, CampoDinheiro, Icone, mensagemErro, Segmentado, useFeedback } from "../components/ui";
+import { Autocomplete, Selecao, CampoDinheiro, Icone, mensagemErro, Segmentado, useFeedback } from "../components/ui";
 import { useComprovante } from "../components/comprovante";
 
 const proximoMes = () => {
@@ -442,12 +442,7 @@ export default function NovaVenda({ navegar, id }: { navegar: Navegar; id?: numb
             <div className="grade-auto">
               <label className="campo">
                 Índice
-                <select value={f.indice} onChange={(e) => set("indice", e.target.value)}>
-                  <option>INCC</option>
-                  <option>IPCA</option>
-                  <option>IGP-M</option>
-                  <option>Sem correção</option>
-                </select>
+                <Selecao rotulo="Índice de correção" valor={f.indice === "INCC" || f.indice === "Sem correção" ? f.indice : "INCC"} opcoes={["INCC", "Sem correção"]} aoMudar={(v) => set("indice", v)} />
               </label>
               <div className="campo">
                 Pós-obra
@@ -666,9 +661,7 @@ function Comprador({ titulo, extra, opcional, papel, aoMudarPapel, valor, aoMuda
       <div className="comprador-topo">
         <h2 className="bloco-titulo" style={{ marginRight: "auto" }}>{titulo}{opcional && " · opcional"}</h2>
         {extra}
-        <select className="entrada" aria-label={`Papel do ${titulo}`} style={{ width: "auto", minHeight: 36 }} value={papel} onChange={(e) => aoMudarPapel(e.target.value)}>
-          {PAPEIS.map((p) => <option key={p}>{p}</option>)}
-        </select>
+        <Selecao compacto rotulo={`Papel do ${titulo || "comprador"}`} valor={papel} opcoes={PAPEIS} aoMudar={aoMudarPapel} style={{ width: 190 }} />
       </div>
       <div className="grade-auto">
         <label className="campo span-2">
@@ -693,10 +686,7 @@ function Comprador({ titulo, extra, opcional, papel, aoMudarPapel, valor, aoMuda
         <label className="campo">Data de nascimento<input type="date" value={valor.nascimento} onChange={(e) => set("nascimento", e.target.value)} /></label>
         <label className="campo">
           Estado civil
-          <select value={valor.estado_civil} onChange={(e) => set("estado_civil", e.target.value)}>
-            <option value="">Selecione</option>
-            {ESTADOS_CIVIS.map((x) => <option key={x}>{x}</option>)}
-          </select>
+          <Selecao rotulo="Estado civil" valor={valor.estado_civil} opcoes={[{ valor: "", rotulo: "Selecione" }, ...ESTADOS_CIVIS]} aoMudar={(v) => set("estado_civil", v)} />
         </label>
         <label className="campo">Profissão<input value={valor.profissao} onChange={(e) => set("profissao", e.target.value)} /></label>
         <label className="campo">Nacionalidade<input value={valor.nacionalidade} onChange={(e) => set("nacionalidade", e.target.value)} /></label>
@@ -717,10 +707,7 @@ function Comprador({ titulo, extra, opcional, papel, aoMudarPapel, valor, aoMuda
           <label className="campo span-2">Cidade<input value={valor.cidade} onChange={(e) => set("cidade", e.target.value)} /></label>
           <label className="campo">
             UF
-            <select value={valor.uf} onChange={(e) => set("uf", e.target.value)}>
-              <option value="">—</option>
-              {UFS.map((u) => <option key={u}>{u}</option>)}
-            </select>
+            <Selecao rotulo="UF" valor={valor.uf} opcoes={[{ valor: "", rotulo: "—" }, ...UFS]} aoMudar={(v) => set("uf", v)} />
           </label>
         </div>
       )}

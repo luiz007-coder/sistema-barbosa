@@ -1,12 +1,11 @@
-Versão 0.4.1
+Versão 0.4.2
 
-- Nova venda arrumada: nenhum campo fica cortado ou escondido, em qualquer tamanho de janela;
-- Venda começa com 1 comprador; o 2º entra pelo botão "Adicionar comprador", num bloco separado;
-- Valores e entrada reorganizados em partes: valores, sinal, mensais, intermediárias e chaves;
-- Correção do saldo e pós-obra numa seção própria, separada da corretagem;
-- Corrige o cálculo do pós-obra: a base é a correção do INCC; depois de cada parcela paga, só o saldo que sobra é corrigido por 1% + IGP-M do mês;
-- Editar, recibo e desfazer das parcelas viraram ícones (dá para voltar para texto em Configurações › Aparência);
-- Tema escuro em cinza;
-- Nova fonte Poppins em Configurações › Aparência;
-- Saudação do Início não muda mais a cada clique;
-- Menos números e textos repetidos nas telas.
+- Pós-obra igual à planilha: mês a mês, o saldo que sobra é corrigido por 1% + IGP-M do mês anterior;
+- No pós-obra dá para escolher o valor de cada parcela (até zero, num mês sem pagamento); as parcelas seguintes dividem o saldo que sobrar, já corrigido;
+- Pagou a mais ou a menos no pós-obra? O resto é recalculado sozinho;
+- Correção do saldo agora usa só o INCC; o IGP-M fica só no pós-obra;
+- Menus de seleção novos, com a cara do app, em todas as telas;
+- Estilo da letra num menu com a prévia de cada fonte;
+- Tema com ícones, no topo de Aparência;
+- Barra de rolagem nova;
+- Botão "Buscar novamente" na tela de atualização.

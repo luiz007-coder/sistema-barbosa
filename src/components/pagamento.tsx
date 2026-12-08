@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
-import { ajustarParcela, anexar, Anexo, CATEGORIAS_ANEXO, criarParcela, editarAnexo, excluirAnexo, Parcela, registrarPagamento, VendaCompleta } from "../lib/db";
+import { ajustarParcela, liberarParcela, anexar, Anexo, CATEGORIAS_ANEXO, criarParcela, editarAnexo, excluirAnexo, Parcela, registrarPagamento, VendaCompleta } from "../lib/db";
 import { apto, brl, bytes, data, hojeISO } from "../lib/format";
 import { ModoRecalculo, MODOS_RECALCULO, nomeParcela } from "../lib/plano";
 import { useSettings } from "../lib/settings";
@@ -67,14 +67,15 @@ export function ModalPagamento({ venda, parcela, fechar, aoSalvar }: { venda: Ve
   const [modo, setModo] = useState<ModoRecalculo>("proximas");
   const [salvando, setSalvando] = useState(false);
 
-  const outrasAbertas = mesmoTipo(venda.parcelas.filter((p) => !p.pago_em && p.id !== parcela.id && p.tipo !== "financiamento"), parcela.tipo);
+  const posObra = parcela.tipo === "posobra";
+  const outrasAbertas = posObra ? [] : mesmoTipo(venda.parcelas.filter((p) => !p.pago_em && p.id !== parcela.id && p.tipo !== "financiamento"), parcela.tipo);
   const diferenca = valorPago - parcela.valor;
 
   async function salvar() {
     if (valorPago <= 0) return avisar("Informe o valor pago.", true);
     setSalvando(true);
     try {
-      await registrarPagamento({ parcela, data: dataPg, valorPago, forma, observacao: obs, modo: diferenca ? modo : "nenhum" });
+      await registrarPagamento({ parcela, data: dataPg, valorPago, forma, observacao: obs, modo: diferenca && !posObra ? modo : "nenhum" });
       for (const a of arquivos) await anexar(venda.id, a, "Comprovante", pastaDaVenda(venda), parcela.id);
       avisar(diferenca && modo !== "nenhum" ? "Pagamento registrado e parcelas recalculadas" : "Pagamento registrado");
       aoSalvar();
@@ -111,7 +112,10 @@ export function ModalPagamento({ venda, parcela, fechar, aoSalvar }: { venda: Ve
           </div>
         </div>
 
-        {diferenca !== 0 && (
+        {diferenca !== 0 && posObra && (
+          <p className="nota">Pagou {brl(Math.abs(diferenca))} {diferenca > 0 ? "a mais" : "a menos"}. O saldo do pós-obra é corrigido e redividido nas próximas parcelas.</p>
+        )}
+        {diferenca !== 0 && !posObra && (
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             <div className="aviso" style={{ padding: "10px 14px" }}>
               <Icone nome="dinheiro" tamanho={20} />
@@ -143,13 +147,14 @@ export function ModalAjuste({ venda, parcela, fechar, aoSalvar }: { venda: Venda
   const [valor, setValor] = useState(parcela.valor);
   const [venc, setVenc] = useState(parcela.vencimento);
   const [modo, setModo] = useState<ModoRecalculo>("proximas");
-  const outras = mesmoTipo(venda.parcelas.filter((p) => !p.pago_em && p.id !== parcela.id && p.tipo !== "financiamento"), parcela.tipo);
+  const posObra = parcela.tipo === "posobra";
+  const outras = posObra ? [] : mesmoTipo(venda.parcelas.filter((p) => !p.pago_em && p.id !== parcela.id && p.tipo !== "financiamento"), parcela.tipo);
   const diferenca = parcela.valor - valor;
 
   async function salvar() {
-    if (valor <= 0) return avisar("O valor precisa ser maior que zero.", true);
+    if (valor < 0 || (valor === 0 && !posObra)) return avisar("O valor precisa ser maior que zero.", true);
     try {
-      await ajustarParcela(parcela, valor, venc, diferenca ? modo : "nenhum");
+      await ajustarParcela(parcela, valor, venc, diferenca && !posObra ? modo : "nenhum");
       avisar("Parcela ajustada");
       aoSalvar();
       fechar();
@@ -159,11 +164,12 @@ export function ModalAjuste({ venda, parcela, fechar, aoSalvar }: { venda: Venda
   }
 
   return (
-    <Modal titulo="Editar parcela" subtitulo={`${nomeParcela(parcela.tipo, parcela.numero, parcela.total)} · valor atual ${brl(parcela.valor)}`} aoFechar={fechar} largura={820}>
+    <Modal titulo={posObra ? "Valor da parcela" : "Editar parcela"} subtitulo={`${nomeParcela(parcela.tipo, parcela.numero, parcela.total)} · valor atual ${brl(parcela.valor)}`} aoFechar={fechar} largura={posObra ? 640 : 820}>
       <div className="grade-2" style={{ gridTemplateColumns: "1fr 1fr", gap: 12 }}>
         <label className="campo compacto">Novo valor (R$)<CampoDinheiro className="num" valor={valor} aoMudar={setValor} autoFocus /></label>
         <label className="campo compacto">Vencimento<input type="date" value={venc} onChange={(e) => setVenc(e.target.value)} /></label>
       </div>
+      {posObra && <p className="nota">As parcelas seguintes dividem o saldo que sobrar, já com 1% + IGP-M.</p>}
       {diferenca !== 0 && outras.length > 0 && (
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           <p className="pequeno" style={{ margin: 0 }}>
@@ -173,6 +179,9 @@ export function ModalAjuste({ venda, parcela, fechar, aoSalvar }: { venda: Venda
         </div>
       )}
       <div className="acoes">
+        {posObra && parcela.ajustada ? (
+          <button className="btn" style={{ marginRight: "auto" }} onClick={async () => { await liberarParcela(parcela.id); aoSalvar(); fechar(); }}>Voltar ao automático</button>
+        ) : null}
         <button className="btn" onClick={fechar}>Cancelar</button>
         <button className="btn btn-primario" onClick={salvar}>Salvar</button>
       </div>

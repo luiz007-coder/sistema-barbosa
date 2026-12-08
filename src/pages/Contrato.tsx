@@ -13,6 +13,8 @@ import { useComprovante } from "../components/comprovante";
 import { compradoresDa, ListaAnexos, ModalAjuste, ModalAnexar, ModalNovaParcela, ModalPagamento } from "../components/pagamento";
 import { atualizarIndice, mesBaseVenda, Periodo, SERIES, somaDoPeriodo, ultimoMes, valoresDoIndice } from "../lib/indices";
 
+const COLS_POS = "44px 90px 120px 70px minmax(0,1fr) minmax(0,1fr) minmax(0,1fr) 170px";
+
 type Aba = "pagamentos" | "correcao" | "posobra" | "compradores" | "anexos" | "detalhes";
 type Filtro = "proximas" | "pagas" | "todas";
 
@@ -111,11 +113,12 @@ export default function Contrato({ navegar, id }: { navegar: Navegar; id: number
     const igpm = (ref: string): IgpmDoMes | null =>
       digitado[ref] !== undefined ? { valor: digitado[ref], fonte: "digitado" } : igpmBcb.has(ref) ? { valor: igpmBcb.get(ref)!, fonte: "bcb" } : null;
     const pagos = new Map(v.parcelas.filter((p) => p.tipo === "posobra" && !p.avulsa && p.pago_em).map((p) => [p.numero, p.valor_pago ?? p.valor]));
+    const fixos = new Map(v.parcelas.filter((p) => p.tipo === "posobra" && !p.avulsa && !p.pago_em && p.ajustada).map((p) => [p.numero, p.valor]));
     // Base: o valor digitado na ficha ou, se vazio, a correção do índice no período (saldo × soma dos meses).
     const automatico = !r.posObra;
     const base = automatico ? (temIndice && periodo ? Math.round((r.saldoRemanescente * periodo.soma) / 100) : 0) : r.posObra;
-    if (base <= 0) return { automatico, base, linhas: [], total: 0, diferenca: 0 };
-    return { automatico, base, ...calcularPosObra({ base, parcelas: v.pos_parcelas || 12, inicio: posInicio, juros: v.pos_juros ?? 1, igpm, pagos }) };
+    if (base <= 0) return { automatico, base, linhas: [], total: 0, diferenca: 0, restoFinal: 0 };
+    return { automatico, base, ...calcularPosObra({ base, parcelas: v.pos_parcelas || 12, inicio: posInicio, juros: v.pos_juros ?? 1, igpm, pagos, fixos }) };
   }, [v, igpmBcb, posInicio, periodo, temIndice]);
 
   // Cria/atualiza as parcelas do pós-obra quando muda o INCC, o IGP-M ou um pagamento.
@@ -307,6 +310,8 @@ export default function Contrato({ navegar, id }: { navegar: Navegar; id: number
                   ? { c: "tag-entrega", t: "Na entrega" }
                   : p.pago_em && p.forma === "Antecipação"
                     ? { c: "tag-pago", t: "Quitada" }
+                    : p.pago_em && p.forma === "Sem pagamento"
+                      ? { c: "tag-futura", t: "Sem pagamento" }
                     : p.pago_em
                       ? { c: "tag-pago", t: `Pago ${data(p.pago_em)}` }
                       : atrasada
@@ -331,7 +336,7 @@ export default function Contrato({ navegar, id }: { navegar: Navegar; id: number
                     <span className="nao-imprimir linha" style={{ justifyContent: "flex-end", flexWrap: "nowrap", gap: 12 }}>
                       {!fin && p.pago_em && (
                         <>
-                          {p.forma !== "Antecipação" && <AcaoParcela icone="recibo" texto="Recibo" disabled={gerando} onClick={() => gerar(async (em) => (await comp()).recibo(v!, p, em))} />}
+                          {p.forma !== "Antecipação" && p.forma !== "Sem pagamento" && <AcaoParcela icone="recibo" texto="Recibo" disabled={gerando} onClick={() => gerar(async (em) => (await comp()).recibo(v!, p, em))} />}
                           <AcaoParcela icone="desfazer" texto="Desfazer pagamento" onClick={() => desfazer(p)} />
                         </>
                       )}
@@ -394,11 +399,13 @@ export default function Contrato({ navegar, id }: { navegar: Navegar; id: number
               </div>
               {avisoIgpm && <p className="nota">{avisoIgpm}</p>}
               <div className="tabela">
-                <div className="lin cab" style={{ gridTemplateColumns: "50px 100px 130px 80px minmax(0,1fr) minmax(0,1fr) minmax(0,1fr) 110px" }}>
-                  <span>Nº</span><span>Mês</span><span>IGP-M</span><span>Taxa</span><span className="direita">Saldo + correção</span><span className="direita">Parcela</span><span className="direita">Sobra</span><span />
+                <div className="lin cab" style={{ gridTemplateColumns: COLS_POS }}>
+                  <span>Nº</span><span>Mês</span><span>IGP-M</span><span>Taxa</span><span className="direita">Saldo</span><span className="direita">Parcela</span><span className="direita">Sobra</span><span />
                 </div>
-                {pos.linhas.map((l) => (
-                  <div key={l.numero} className="lin" style={{ gridTemplateColumns: "50px 100px 130px 80px minmax(0,1fr) minmax(0,1fr) minmax(0,1fr) 110px" }}>
+                {pos.linhas.map((l) => {
+                  const db = v.parcelas.find((x) => x.tipo === "posobra" && !x.avulsa && x.numero === l.numero);
+                  return (
+                  <div key={l.numero} className="lin" style={{ gridTemplateColumns: COLS_POS }}>
                     <span className="mudo">{l.numero}</span>
                     <span className="num">{mes(l.mes)}</span>
                     <span>
@@ -419,13 +426,38 @@ export default function Contrato({ navegar, id }: { navegar: Navegar; id: number
                     </span>
                     <span className="num">{l.numero === 1 ? "—" : `${l.taxa.toFixed(2).replace(".", ",")}%`}</span>
                     <span className="num direita">{brl(l.saldoAntes)}{l.correcao ? <span className="mudo pequeno" style={{ display: "block" }}>+{brl(l.correcao)}</span> : null}</span>
-                    <span className="num direita" style={{ fontWeight: 600 }}>{brl(l.parcela)}</span>
+                    <span className="num direita" style={{ fontWeight: 600 }}>
+                      {brl(l.parcela)}
+                      {l.fixa && <span className="mudo pequeno" style={{ display: "block", fontWeight: 400 }}>escolhida</span>}
+                    </span>
                     <span className="num direita mudo">{brl(l.saldoDepois)}</span>
-                    <span className="direita">{l.pago ? <span className="tag tag-pago">Paga</span> : l.numero > 1 && l.fonte === "a divulgar" ? <span className="tag tag-futura">Estimada</span> : <span className="tag tag-mes">Em aberto</span>}</span>
+                    <span className="linha" style={{ justifyContent: "flex-end", flexWrap: "nowrap", gap: 6 }}>
+                      {l.pago && db?.forma === "Sem pagamento" ? (
+                        <>
+                          <span className="tag tag-futura">Sem pagamento</span>
+                          <AcaoParcela icone="desfazer" texto="Voltar a cobrar este mês" onClick={() => desfazer(db)} />
+                        </>
+                      ) : l.pago ? (
+                        <span className="tag tag-pago">Paga</span>
+                      ) : db && l.parcela > 0 ? (
+                        <>
+                          <AcaoParcela icone="editarLapis" texto="Escolher o valor desta parcela" onClick={() => setAjustar(db)} />
+                          <button className="btn btn-primario btn-mini" onClick={() => setPagar(db)}>Pagar</button>
+                        </>
+                      ) : (
+                        <span className="tag tag-futura">{l.parcela > 0 ? "Estimada" : "Quitada"}</span>
+                      )}
+                    </span>
                   </div>
-                ))}
+                  );
+                })}
               </div>
-              <p className="nota">IGP-M em branco vem do Banco Central; digite para trocar.</p>
+              {pos.restoFinal > 0 && (
+                <p className="pequeno" style={{ margin: 0, color: "var(--ambar-escuro)" }}>
+                  <Icone nome="alerta" tamanho={15} /> Com os valores escolhidos, sobram {brl(pos.restoFinal)} no fim. Aumente alguma parcela ou volte uma delas ao automático.
+                </p>
+              )}
+              <p className="nota">IGP-M em branco vem do Banco Central; digite para trocar. No lápis você escolhe o valor de uma parcela, e as seguintes dividem o que sobrar.</p>
             </>
           ) : (
             <div className="vazio">

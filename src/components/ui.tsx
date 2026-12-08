@@ -1,5 +1,5 @@
 import { useSettings } from "../lib/settings";
-import { createContext, ReactNode, useCallback, useContext, useEffect, useState } from "react";
+import { createContext, ReactNode, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { centavosParaCampo, lerDinheiro } from "../lib/format";
 
 // ---------- Ícones (traço simples) ----------
@@ -17,6 +17,7 @@ const CAMINHOS: Record<string, string> = {
   calendario: "M5 4h14a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM16 2v4M8 2v4M3 10h18",
   sol: "M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4",
   lua: "M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z",
+  monitor: "M3 4h18v12H3zM8 20h8M12 16v4",
   olho: "M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
   olhoFechado: "M3 3l18 18M10.6 6.1A10.6 10.6 0 0 1 12 6c6.4 0 10 6 10 6a17.6 17.6 0 0 1-3.1 3.8M6.6 6.6C3.9 8.3 2 12 2 12s3.6 7 10 7c1.8 0 3.4-.5 4.7-1.3M9.9 9.9a3 3 0 0 0 4.2 4.2",
   lixo: "M3 6h18M8 6V4h8v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6",
@@ -115,6 +116,151 @@ export function Opcao({ titulo, desc, children, perigo }: { titulo: string; desc
 }
 
 // ---------- Modal ----------
+
+// ---------- Seleção com menu personalizado (no lugar do <select> do sistema) ----------
+
+export interface OpcaoSelecao {
+  valor: string;
+  rotulo: string;
+  sub?: string;
+  estilo?: React.CSSProperties; // ex.: a fonte de cada estilo de letra
+}
+
+/** Lista suspensa própria do app: abre um menu com a cara do app, funciona com teclado e não fica presa dentro de janelas. */
+export function Selecao({ valor, opcoes, aoMudar, rotulo, placeholder = "Selecione", disabled, className, style, compacto }: {
+  valor: string;
+  opcoes: (OpcaoSelecao | string)[];
+  aoMudar: (v: string) => void;
+  rotulo: string;
+  placeholder?: string;
+  disabled?: boolean;
+  className?: string;
+  style?: React.CSSProperties;
+  compacto?: boolean;
+}) {
+  const lista: OpcaoSelecao[] = opcoes.map((o) => (typeof o === "string" ? { valor: o, rotulo: o } : o));
+  const [aberto, setAberto] = useState(false);
+  const [ativo, setAtivo] = useState(0);
+  const [pos, setPos] = useState<{ left: number; top: number; width: number; acima: boolean; max: number }>({ left: 0, top: 0, width: 0, acima: false, max: 300 });
+  const botao = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const idLista = useRef(`sel-${Math.random().toString(36).slice(2, 9)}`).current;
+  const atual = lista.find((o) => o.valor === valor);
+
+  const abrir = () => {
+    if (disabled || !botao.current) return;
+    const r = botao.current.getBoundingClientRect();
+    const abaixo = window.innerHeight - r.bottom - 12;
+    const acimaEsp = r.top - 12;
+    const alturaIdeal = Math.min(320, lista.length * 42 + 12);
+    const acima = abaixo < alturaIdeal && acimaEsp > abaixo;
+    setPos({ left: r.left, top: acima ? r.top - 6 : r.bottom + 6, width: Math.max(r.width, 180), acima, max: Math.max(140, Math.min(320, acima ? acimaEsp : abaixo)) });
+    setAtivo(Math.max(0, lista.findIndex((o) => o.valor === valor)));
+    setAberto(true);
+  };
+  const fechar = (foco = true) => {
+    setAberto(false);
+    if (foco) botao.current?.focus();
+  };
+  const escolher = (i: number) => {
+    const o = lista[i];
+    if (o) aoMudar(o.valor);
+    fechar();
+  };
+
+  useEffect(() => {
+    if (!aberto) return;
+    const fora = (e: MouseEvent) => {
+      if (!menu.current?.contains(e.target as Node) && !botao.current?.contains(e.target as Node)) fechar(false);
+    };
+    const rolou = (e: Event) => {
+      if (!menu.current?.contains(e.target as Node)) fechar(false);
+    };
+    document.addEventListener("mousedown", fora);
+    window.addEventListener("scroll", rolou, true);
+    window.addEventListener("resize", () => fechar(false), { once: true });
+    return () => {
+      document.removeEventListener("mousedown", fora);
+      window.removeEventListener("scroll", rolou, true);
+    };
+  }, [aberto]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (aberto) menu.current?.querySelector<HTMLElement>(`[data-i="${ativo}"]`)?.scrollIntoView({ block: "nearest" });
+  }, [ativo, aberto]);
+
+  const teclado = (e: React.KeyboardEvent) => {
+    if (disabled) return;
+    if (!aberto && ["ArrowDown", "ArrowUp", "Enter", " "].includes(e.key)) {
+      e.preventDefault();
+      abrir();
+      return;
+    }
+    if (!aberto) return;
+    if (e.key === "ArrowDown") { e.preventDefault(); setAtivo((i) => Math.min(lista.length - 1, i + 1)); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); setAtivo((i) => Math.max(0, i - 1)); }
+    else if (e.key === "Home") { e.preventDefault(); setAtivo(0); }
+    else if (e.key === "End") { e.preventDefault(); setAtivo(lista.length - 1); }
+    else if (e.key === "Enter" || e.key === " ") { e.preventDefault(); escolher(ativo); }
+    else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); fechar(); }
+    else if (e.key === "Tab") fechar(false);
+    else if (e.key.length === 1) {
+      const i = lista.findIndex((o) => o.rotulo.toLowerCase().startsWith(e.key.toLowerCase()));
+      if (i >= 0) setAtivo(i);
+    }
+  };
+
+  return (
+    <>
+      <button
+        ref={botao}
+        type="button"
+        className={`selecao${compacto ? " compacto" : ""}${className ? " " + className : ""}`}
+        style={style}
+        disabled={disabled}
+        aria-haspopup="listbox"
+        aria-expanded={aberto}
+        aria-controls={aberto ? idLista : undefined}
+        aria-label={`${rotulo}: ${atual?.rotulo ?? placeholder}`}
+        onClick={() => (aberto ? fechar() : abrir())}
+        onKeyDown={teclado}
+      >
+        <span className={atual ? "selecao-valor" : "selecao-valor vazio"} style={atual?.estilo}>{atual?.rotulo ?? placeholder}</span>
+        <Icone nome="baixo" tamanho={16} traco={2.2} />
+      </button>
+      {aberto && (
+        <div
+          ref={menu}
+          id={idLista}
+          role="listbox"
+          aria-label={rotulo}
+          className="selecao-menu"
+          style={{ left: pos.left, width: pos.width, maxHeight: pos.max, ...(pos.acima ? { bottom: window.innerHeight - pos.top } : { top: pos.top }) }}
+          onKeyDown={teclado}
+        >
+          {lista.map((o, i) => (
+            <div
+              key={o.valor}
+              data-i={i}
+              role="option"
+              aria-selected={o.valor === valor}
+              className={`selecao-opcao${i === ativo ? " ativo" : ""}${o.valor === valor ? " escolhida" : ""}`}
+              onMouseEnter={() => setAtivo(i)}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => escolher(i)}
+            >
+              <span style={{ minWidth: 0 }}>
+                <span style={o.estilo}>{o.rotulo}</span>
+                {o.sub && <span className="sub">{o.sub}</span>}
+              </span>
+              {o.valor === valor && <Icone nome="check" tamanho={16} traco={2.4} />}
+            </div>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
 
 /** Ação de uma parcela: ícone (padrão) ou texto, conforme Configurações › Aparência. */
 export function AcaoParcela({ icone, texto, onClick, disabled, perigo }: { icone: string; texto: string; onClick: () => void; disabled?: boolean; perigo?: boolean }) {

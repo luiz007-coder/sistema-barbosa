@@ -4,7 +4,7 @@ import { DadosEmpreendimento, Empreendimento, empreendimentoVazio, excluirEmpree
 import { buscarCEP, mascaraCEP, mascaraTelefone, UFS } from "../lib/documentos";
 import { brl, brlCurto, mes } from "../lib/format";
 import { useSettings } from "../lib/settings";
-import { CampoDinheiro, Escolhas, Icone, Modal, mensagemErro, useFeedback } from "../components/ui";
+import { CampoDinheiro, Selecao, Escolhas, Icone, Modal, mensagemErro, useFeedback } from "../components/ui";
 import { FalhaCarregar } from "../components/telas";
 
 const STATUS = ["Lançamento", "Em obras", "Pronto"];
@@ -236,10 +236,7 @@ function FormEmpreendimento({ valor, aoMudar, fechar, salvar, excluir }: {
           <label className="campo compacto">Cidade<input value={valor.cidade} onChange={(e) => set("cidade", e.target.value)} /></label>
           <label className="campo compacto">
             UF
-            <select value={valor.uf} onChange={(e) => set("uf", e.target.value)}>
-              <option value="">—</option>
-              {UFS.map((u) => <option key={u}>{u}</option>)}
-            </select>
+            <Selecao rotulo="UF" valor={valor.uf} opcoes={[{ valor: "", rotulo: "—" }, ...UFS]} aoMudar={(v) => set("uf", v)} />
           </label>
         </div>
 
